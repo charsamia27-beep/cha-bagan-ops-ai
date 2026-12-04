@@ -1,0 +1,44 @@
+{
+ "scenarios": [
+  {
+   "id": "A",
+   "title": "Connection pool collapsed",
+   "file": "scenario-A.compact.json"
+  },
+  {
+   "id": "B",
+   "title": "Canary is failing",
+   "file": "scenario-B.compact.json"
+  },
+  {
+   "id": "C",
+   "title": "Mesh is shedding",
+   "file": "scenario-C.compact.json"
+  },
+  {
+   "id": "D",
+   "title": "Retries amplified it",
+   "file": "scenario-D.compact.json"
+  },
+  {
+   "id": "E",
+   "title": "One pod crashed",
+   "file": "scenario-E.compact.json"
+  },
+  {
+   "id": "F",
+   "title": "A human just changed it",
+   "file": "scenario-F.compact.json"
+  },
+  {
+   "id": "G",
+   "title": "Two controllers fight",
+   "file": "scenario-G.compact.json"
+  },
+  {
+   "id": "H",
+   "title": "The remediation fails",
+   "file": "scenario-H.compact.json"
+  }
+ ]
+}

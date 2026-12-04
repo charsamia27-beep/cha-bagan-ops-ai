@@ -1,0 +1,47 @@
+{
+  "_comment": "All tunable values live here, not in code. Judges may change the objective and expect a recompute.",
+  "slo": {
+    "default": { "objective": 0.999, "window_days": 30 },
+    "services": {}
+  },
+  "edge_services_default": ["gateway-edge", "payments-api", "ledger-service", "kyc-service", "fx-rates-service"],
+  "exclusions": {
+    "canary": { "enabled": true, "explain": "traffic matched by an active canary route" },
+    "mesh_rejected": { "enabled": true, "explain": "requests rejected by the mesh local rate limiter before the app saw them" },
+    "retried_attempts": { "enabled": true, "explain": "retry attempts of a request that already counts as failed" }
+  },
+  "burn_ladder": [
+    { "tier": 1, "long_s": 3600,   "short_s": 300,   "threshold": 14.4 },
+    { "tier": 2, "long_s": 21600,  "short_s": 1800,  "threshold": 6.0 },
+    { "tier": 3, "long_s": 86400,  "short_s": 7200,  "threshold": 3.0 },
+    { "tier": 4, "long_s": 259200, "short_s": 21600, "threshold": 1.0 }
+  ],
+  "long_window_assumption": "observed_short",
+  "_long_window_assumption_help": "A 5-minute fixture has no long window. 'observed_short' (default) = only tiers whose short window is covered by the data are evaluated, long window extrapolated as if the rate held (Appendix C). 'sustained' = the rate held over every window. 'clean_prior' = traffic before the fixture was error-free (errata #5). All three are always shown; this key picks which one decides paging.",
+  "safety": {
+    "human_recency_minutes": 30,
+    "emergency_pattern_default": "^EMERGENCY-",
+    "bot_author_patterns": ["bot", "svc-", "system:", "serviceaccount", "argocd", "flux", "ci@", "renovate", "dependabot","remediation-agent"],
+    "max_verification_failures": 1,
+    "approver_roles": ["sre", "platform"],
+    "closer_roles": ["sre", "platform", "manager"]
+  },
+  "autonomy_level": "L3",
+  "reasoning": {
+    "adapter": "rules",
+    "_adapter_help": "rules = deterministic only. llm = OpenAI-compatible endpoint (Ollama, Groq free tier...) with automatic fallback to rules. fault = replays broken model outputs to test guardrails.",
+    "llm": {
+      "base_url": "http://localhost:11434/v1",
+      "model": "qwen2.5:7b-instruct",
+      "api_key_env": "LLM_API_KEY",
+      "timeout_s": 40
+    }
+  },
+  "remediation": {
+    "adapter": "simulated",
+    "simulated_recovered_error_rate": 0.0003
+  },
+  "fixture_dirs": ["fixtures/corrected", "fixtures", "demo_fixtures"],
+  "db_path": "data/chabagan.db",
+  "server": { "host": "127.0.0.1", "port": 8080 }
+}
