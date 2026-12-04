@@ -136,6 +136,9 @@ def direction_ok(mech, ch):
     return (b < a), (f"{ch['field']} went {a:g} -> {b:g} (up)" if b >= a else "")
 
 
+ONSET_BUCKET_S = 60
+
+
 def rank(mech, changes, upstream, onset_epoch, settings_window_h=72):
     """Returns (ranked candidates, ruled_out, sources_searched)."""
     searched = {}
@@ -153,9 +156,13 @@ def rank(mech, changes, upstream, onset_epoch, settings_window_h=72):
         reasons = []
         if not c["is_mutation"]:
             reasons.append(f"read-only {c['verb']} - changes nothing")
+        if c["is_mutation"] and c.get("field") and c.get("previous") is not None and \
+                str(c.get("previous")) == str(c.get("current")):
+            reasons.append(f"no-op: {c['field']} was already {c['current']} - this change set it to the same value")
         if c.get("history_rewritten"):
             reasons.append("history rewritten (force-push): object, field and values unknown")
-        if onset_epoch and c["at"] and c["at"] > onset_epoch:
+        # onset is the START of a 1-minute bucket: a change inside that same minute cannot be called "after"
+        if onset_epoch and c["at"] and c["at"] > onset_epoch + ONSET_BUCKET_S:
             reasons.append("landed AFTER the failures started")
         if mech and not object_ok(mech, c, upstream) and FIELDS.get(mech):
             reasons.append(f"{c['object']} is not the failing upstream ({upstream})")

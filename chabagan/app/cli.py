@@ -17,6 +17,8 @@ def adv_all(svc, store):
     adv = build_advanced(store, svc.settings)
     print(f"{'scenario':24s} {'status':18s} {'sev':12s} {'attribution':24s} mechanism / top cause")
     for sc in adv.list_scenarios():
+        if sc["id"] == "LIVE":          # the real-time scenario needs the Docker stack + simulator
+            continue
         d = adv.run(sc["id"])
         a = d.get("attribute") or {}
         top = (a.get("candidates") or [{}])[0]

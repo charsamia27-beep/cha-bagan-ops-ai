@@ -1,0 +1,40 @@
+{
+  "_help": "salted PBKDF2-SHA256 hashes only; change with tools/set_password.py",
+  "users": {
+    "rafi": {
+      "role": "sre",
+      "name": "Rafi (SRE on call)",
+      "salt": "7b9aa028639e078355ef2ae583f80a45",
+      "iterations": 200000,
+      "hash": "969cfcb08d57eb69d77b1aa649b95e2021cf1e03b405178f168336fe6c5dc274"
+    },
+    "rahim": {
+      "role": "platform",
+      "name": "Rahim (platform)",
+      "salt": "17a41341e529d52119fea0087e2271ab",
+      "iterations": 200000,
+      "hash": "079affee8c00d932ee79502ab1f0b6ed4052f8114f133c6cccf993b62c13618b"
+    },
+    "mitu": {
+      "role": "manager",
+      "name": "Mitu (eng manager)",
+      "salt": "f59cfa79dda630e09d4aa4ab7a37890f",
+      "iterations": 200000,
+      "hash": "07098e4338884f9a1f59f3e666f56bb746f8ad944d1fe0152c73e350892d5b9f"
+    },
+    "guest": {
+      "role": "viewer",
+      "name": "Guest (read only)",
+      "salt": "00482c0273b08f6f4ee4f0d6badc2b02",
+      "iterations": 200000,
+      "hash": "42862b9504c5ec5e4dfdffa6b18ccad15933c3f93790008a306bb002caaeb5fc"
+    },
+    "auto-agent": {
+      "role": "agent",
+      "name": "Auto-agent (service account)",
+      "salt": "afc45772219bfbf4fcc674d7c74d8b26",
+      "iterations": 200000,
+      "hash": "2df3f2441554196a10caaee76b7768d6315f93b87f64fa96882949fa0bd95e47"
+    }
+  }
+}

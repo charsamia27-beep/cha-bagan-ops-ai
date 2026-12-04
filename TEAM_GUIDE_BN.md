@@ -78,3 +78,11 @@ Judge jodi jiggesh kore "eta ki real?" → `EVIDENCE.md` dekhao (implemented / s
 3. `$env:TELEMETRY_BACKEND="live"; python -m chabagan.app.server` → incident e "metrics: prometheus (live, via the Collector)" lekha ashbe.
 4. Judge "ekta port swap koro" bolle: `$env:METRICS_BACKEND="live"` diye server restart → same incident abar run → same answer, source label bodlabe.
 5. Fault dekhate: `python tools/live_load.py I --broken-traceparent` (Correlate e "broken traceparent"), `deploy\stack_up.ps1 -Faults` + `python tools/live_load.py I --split` ("split tail sampler"), `stack\faults\collector_outage.ps1 90` (Platform tab e degraded label, pore queue ekbari pathay).
+
+### Login (Person 4 explain korbe)
+- Page khullei login. Demo user: rafi/Rafi@2026 (sre), rahim/Rahim@2026 (platform), mitu/Mitu@2026 (manager), guest/Guest@2026 (viewer, shudhu dekhte pare).
+- Age browser theke role ashto, server biswas korto. Ekhon server session token theke role ney, browser ja-i pathak overwrite kore. Tai guest "sre" likhe approve korle 403.
+- Password file-e thake na, shudhu salt + PBKDF2 hash (`config/users.json`). Token-er shudhu SHA-256 DB-te, tai DB churi holeo token use kora jay na.
+- Session shared DB-te, tai api-1 down holeo api-2 same token mane (HA).
+- 5 bar bhul password = 5 minute lock. Shob login/fail audit log-e.
+- Demo: guest diye login -> Live tab-e "Make the change" chap -> lal toast "role 'viewer' is read-only".

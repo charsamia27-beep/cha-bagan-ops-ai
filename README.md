@@ -15,10 +15,26 @@ reads `fixtures/corrected` first, then `fixtures`, then `demo_fixtures`.
 
 CLI: `python -m chabagan.app.cli inspect A` (show what a fixture really contains) · `run A` · `run-all` · `reset`.
 
-## Demo roles
+## Sign-in and roles
 
-Pick the role in the top bar: `sre`, `platform` (can approve and execute), `service_owner`, `manager` (can close),
-`auto-agent` (the AI agent; may only execute actions the safety chain allows). No production identity.
+Both pages open with a sign-in screen. The server takes the actor and role from the session and
+overwrites whatever the browser sends, so a viewer cannot "type sre" and approve a change.
+
+| user | role | may | demo password |
+|---|---|---|---|
+| rafi | sre | approve, execute, change autonomy | `Rafi@2026` |
+| rahim | platform | approve, execute | `Rahim@2026` |
+| mitu | manager | close incidents | `Mitu@2026` |
+| guest | viewer | read only (every POST/PATCH is 403) | `Guest@2026` |
+| auto-agent | agent | service account: only actions the safety chain allows | `Agent@2026` |
+
+* `config/users.json` holds salted PBKDF2-SHA256 hashes (200 000 rounds), never passwords.
+  Change one with `python tools/set_password.py <user> <role>`; reset the demo users with `--demo`.
+* `POST /api/auth/login` returns a random token; only its SHA-256 is stored, in the shared store,
+  so api-1 and api-2 behind the load balancer both accept it. Sessions expire after 8 h; `POST /api/auth/logout` revokes.
+* Every `/api` call except `/api/health`, `/api/ready` and login needs `Authorization: Bearer <token>`.
+* 5 wrong passwords lock the account for 5 minutes. Logins, failures, lockouts and 403s are written to the audit log.
+* Demo passwords are published here on purpose; in production set new ones and put TLS in front (nginx).
 
 ## Data reset / seed
 
@@ -103,6 +119,18 @@ Swap ONE port live during judging: `$env:METRICS_BACKEND="live"` (or `LOGS_BACKE
 the incident shows where each signal came from. Faults: `deploy\stack_up.ps1 -Faults`, `python tools/live_load.py I --split`,
 `python tools/live_load.py I --broken-traceparent`, `stack\faults\collector_outage.ps1 90`.
 Grafana is optional (`--profile grafana`) to save RAM; the Platform tab is the live dashboard.
+
+### Real-time incident (production loop) - the "● Live" tab
+```
+terminal 1:  $env:TELEMETRY_BACKEND="live"; python -m chabagan.app.server      # API + live watcher
+terminal 2:  python -m chabagan.app.simulator                                   # Kolapata Pay traffic -> Collector
+browser:     http://localhost:8080/advanced  ->  "● Live (real-time)" tab
+```
+Press **Push the config change to Git**: a real commit lowers `http1MaxPendingRequests` 1024 -> 1, Argo CD (simulated) syncs it,
+the simulator's traffic starts failing with 503 UO, the telemetry flows through the Collector to Prometheus/Loki/Tempo, the
+**watcher opens the incident by itself**, the agent attributes the pushed commit, you approve the revert PR, the saga merges
+and syncs, traffic recovers, and the watcher **measures** the recovery from Prometheus and resolves it (MTTD / MTTR shown).
+Nothing in this loop is replayed; only the traffic is synthetic. Test: `tests/test_realtime.py`.
 
 ### High availability (R17)
 ```

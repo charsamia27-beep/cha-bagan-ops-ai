@@ -91,6 +91,8 @@ def build_advanced(store, settings_fn, reasoning=None):
             reasoning = rules
     fixture = AdvancedFixtureTelemetry(ROOT, s["advanced"]["fixture_dirs"])
     telemetry = build_telemetry(fixture, s.get("telemetry_backend", {}))
+    from chabagan.adapters.live_scenario import LiveScenarioSource
+    telemetry.live_source = LiveScenarioSource(store)
     exporter = OtlpExporter(s["meta"]["otlp_endpoint"]) if s["meta"].get("export") and s["meta"].get("otlp_endpoint") else None
     meta = Meta(store, settings_fn, exporter)
     meta.attach(telemetry=telemetry, reasoning=reasoning)

@@ -265,7 +265,11 @@
       "cha-bagan-ops",
       "system:serviceaccount:ops:cha-bagan-ops"
     ],
-    "query_budget_per_incident": 40
+    "query_budget_per_incident": 40,
+    "live": {
+      "avg_payment_bdt": 1850,
+      "_help": "used only for the business-impact estimate on the Live tab"
+    }
   },
   "agent": {
     "_help": "R15/R16. Guardrails are enforced by code; this file only sets limits.",
@@ -310,7 +314,7 @@
       "max_tokens": 60000,
       "max_wall_clock_seconds": 300,
       "max_identical_plans": 2,
-      "max_actions_per_hour": 3
+      "max_actions_per_hour": 10
     },
     "approvals": {
       "timeout_minutes": 10,

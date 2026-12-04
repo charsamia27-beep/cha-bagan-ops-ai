@@ -21,6 +21,9 @@ from .bus import EventBus
 from .errors import AgentConflict as ConflictError, NotFound as NotFoundError, ValidationError, Forbidden as ForbiddenError
 
 
+LIVE = "LIVE"          # the real-time scenario: live traffic, live telemetry, real recovery
+
+
 def _pct(text):
     """Percent-encode for a URL query value (no urllib in the core - architecture rule)."""
     safe = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.~"
@@ -168,6 +171,7 @@ class AdvancedService:
         doc["correlate"] = self._slim_cor(doc.get("correlate"))
         doc["stop_reason"] = list(st["stop_reason"]) if st.get("stop_reason") else None
         doc["autonomy_effective"] = "L0" if self.control()["kill_switch"] else self.control()["autonomy"]
+        doc["memory"] = self.similar(doc)
         doc["sources"] = scn.get("sources", {})
         if scn.get("pipeline_check"):
             doc["pipeline_check"] = scn["pipeline_check"]
@@ -234,8 +238,17 @@ class AdvancedService:
                 u.add(c["sha"])
         return u
 
+    def _git(self, incident_id, scenario=None):
+        """LIVE incidents work on the one long-lived infra repo (real history); replayed fixtures get a
+        small repo each, so they never overwrite each other."""
+        if (scenario or (self.store.get_doc("adv", incident_id) or {}).get("scenario")) == LIVE:
+            return self.git.for_incident("LIVE-infra")
+        return self.git.for_incident(incident_id)
+
     def _seed_world(self, scn, doc):
         """The Git repo and the simulated cluster start from the fixture's declared/live state."""
+        if doc.get("scenario") == LIVE:      # live: the cluster and the infra repo ARE the state - never reseed
+            return
         att = doc.get("attribute") or {}
         declared, live = {}, {}
         for c in att.get("candidates", []):
@@ -367,7 +380,7 @@ class AdvancedService:
         fields = step.get("fields") or []
         prot = [c["field"] for c in scn["changes"] if c["emergency"] and c["object"] == step["target"]]
         ctx = {}
-        git = self.git.for_incident(incident_id)
+        git = self._git(incident_id, d["scenario"])
 
         def fail_if(name):
             if fail_at == name:
@@ -462,6 +475,103 @@ class AdvancedService:
         self._save(d)
         return d
 
+    def similar(self, doc):
+        """Incident memory: past incidents with the same failure mechanism (and object), what fixed them and
+        how long it took. Learned from this platform's own history, not from the fixtures."""
+        att = doc.get("attribute") or {}
+        mech = att.get("mechanism")
+        if not mech:
+            return []
+        obj = ((att.get("candidates") or [{}])[0]).get("object")
+        out = []
+        for d in self.store.list_docs("adv"):
+            if d["id"] == doc["id"] or (d.get("attribute") or {}).get("mechanism") != mech:
+                continue
+            fixed = [(k, r) for k, r in (d.get("sagas") or {}).items() if r.get("status") == "completed"]
+            fix = None
+            if fixed:
+                k, r = fixed[0]
+                step = next((p for p in (d.get("decide") or {}).get("plan", []) if p["id"] == k), {})
+                fix = {"kind": step.get("kind"), "target": step.get("target"),
+                       "fields": [f"{f['field']}={f['to_value']}" for f in step.get("fields") or []]}
+            hist = d.get("status_history") or []
+            res = next((h["at"] for h in hist if h["to"] == "RESOLVED"), None)
+            same_obj = ((d.get("attribute") or {}).get("candidates") or [{}])[0].get("object") == obj
+            out.append({"id": d["id"], "scenario": d["scenario"], "status": d["status"], "same_object": same_obj,
+                        "fix": fix, "minutes_to_resolve": round((res - d["created_at"]) / 60, 1) if res else None,
+                        "review": (d.get("review") or {}).get("verdict"), "at": d["created_at"]})
+        out.sort(key=lambda x: (not x["same_object"], x["status"] != "RESOLVED", -x["at"]))
+        return out[:3]
+
+    def ask(self, incident_id, body):
+        """Ask the commander: an LLM answers from THIS incident's record only; every cited id is checked
+        against the store (output guardrail) - an invented id rejects the answer and the rules answer is used."""
+        d = self._get(incident_id)
+        q = (body.get("question") or "").strip()
+        if not q:
+            raise ValidationError("question is empty")
+        att = d.get("attribute") or {}
+        flags = AG.input_layer([("question", q)])
+        ctx = {"incident": d["id"], "status": d["status"], "severity": d.get("severity"),
+               "mechanism": att.get("mechanism"), "mechanism_text": att.get("mechanism_text"),
+               "calibrated_statement": att.get("calibrated_statement"),
+               "candidates": [{k: c.get(k) for k in ("change", "object", "field", "previous", "current", "source", "sha", "why")}
+                              | {"author": (c.get("author") or {}).get("id")} for c in att.get("candidates", [])[:3]],
+               "ruled_out": [{"change": r["change"], "reason": r["reason"]} for r in att.get("ruled_out", [])[:8]],
+               "evidence_ids": [e["id"] for e in att.get("evidence", []) if e.get("id")][:12],
+               "plan": [f"{p['id']} {p['kind']} {p['target']}" for p in (d.get("decide") or {}).get("plan", [])],
+               "verify": (d.get("verify") or {}).get("verdict"), "memory": d.get("memory")}
+        universe = set(ctx["evidence_ids"]) | {c["change"] for c in ctx["candidates"]} | {r["change"] for r in ctx["ruled_out"]}
+        t0 = time.time()
+        try:
+            out = self.reasoning.answer(q, ctx) if hasattr(self.reasoning, "answer") else None
+            source = getattr(self.reasoning, "name", "rules")
+        except Exception as e:
+            out, source = None, f"llm error: {str(e)[:80]}"
+        checks = [flags[0]]
+        ok = isinstance(out, dict) and isinstance(out.get("answer"), str)
+        checks.append(AG.g("output", ok, "structured answer" if ok else "unparseable answer"))
+        if ok:
+            ev = AG.evidence_layer({"evidence": out.get("evidence") or []}, universe)
+            pol = AG.policy_layer({"action": "answer", "reason": out["answer"]})
+            checks += [ev, pol]
+            ok = ev["verdict"] == "pass" and pol["verdict"] == "pass"
+        if not ok:
+            out = self.rules.answer(q, ctx)
+            source = f"rules (model answer rejected: {checks[-1]['reason'][:80]})" if source != "rules" else "rules"
+        self._event(incident_id, "asked", self._actor(body), body.get("role"), f"Q: {q[:120]}",
+                    {"answer": out["answer"][:500], "evidence": out.get("evidence"), "source": source})
+        with self.meta.span(d["trace_id"], "llm.answer", "llm", ok=ok):
+            pass
+        return {"question": q, "answer": out["answer"], "evidence": out.get("evidence") or [], "source": source,
+                "guardrails": checks, "ms": int((time.time() - t0) * 1000)}
+
+    def live_resolve(self, incident_id, evidence):
+        """Called by the live watcher when real telemetry shows the symptom gone (R12, measured)."""
+        d = self._get(incident_id)
+        v = d.get("verify") or {}
+        v.update(verdict="resolved", symptom_resolved=True, measured=evidence,
+                 detail=(v.get("detail") or [])[:1] + [f"symptom resolved (measured live): {evidence['summary']}"])
+        v["labels"] = dict(v.get("labels") or {}, symptom_resolved="measured live from Prometheus")
+        d["verify"] = v
+        self._set_status(d, "RESOLVED", "live telemetry shows recovery: " + evidence["summary"], "live-watcher")
+        for a in d["approvals"]:
+            if a["status"] == "pending" and a["kind"] == "escalate":
+                a["status"] = "not_needed"
+        self._save(d)
+        return d
+
+    def abandon(self, incident_id, actor, why):
+        """Demo reset: close an open incident through valid transitions only."""
+        d = self._get(incident_id)
+        if d["status"] in ("CLOSED",):
+            return d
+        if not lifecycle.can(d["status"], "CLOSED"):
+            self._set_status(d, "ESCALATED", why, actor)
+        self._set_status(d, "CLOSED", why, actor)
+        self._save(d)
+        return d
+
     def reconcile(self, incident_id, body):
         """Simulated GitOps controller reconcile (e.g. the flux interval or the end of a deny window):
         every live field that differs from Git is set back to Git. If that undoes one of OUR out-of-band
@@ -475,7 +585,7 @@ class AdvancedService:
             if step["kind"] != "apply_out_of_band" or rec.get("status") != "completed":
                 continue
             for f in step.get("fields") or []:
-                git_val = self.git.for_incident(incident_id).declared(step["target"], f["field"])
+                git_val = self._git(incident_id, d["scenario"]).declared(step["target"], f["field"])
                 live = self.cluster.get(step["target"], f["field"])
                 if git_val is not None and str(live) != str(git_val):
                     self.cluster.set(step["target"], f["field"], git_val, by=f"{ctl} (self-heal)")
@@ -513,6 +623,15 @@ class AdvancedService:
     def _verify(self, d, scn, step):
         fields = step.get("fields") or []
         removed = bool(fields) and all(str(self.cluster.get(step["target"], f["field"])) == str(f["to_value"]) for f in fields)
+        if d["scenario"] == LIVE:
+            # real time: nothing is simulated - the live watcher measures the error rate from Prometheus
+            # minute by minute and resolves the incident only when the symptom is gone in real telemetry
+            return {"verdict": "verifying (live)", "cause_removed": removed, "symptom_resolved": None,
+                    "detail": ["cause removed: " + ("yes - the live cluster now holds the reverted value" if removed
+                                                    else "no - the cluster still differs from the plan"),
+                               "symptom: measured live from Prometheus by the watcher (last 2 complete minutes)"],
+                    "labels": {"cause_removed": "live cluster state", "symptom_resolved": "measured live"},
+                    "started_at": time.time()}
         prim = d["observe"]["slos"][self.settings_fn()["advanced"]["primary_slo"]]
         before = prim["tiers"][0]["short_burn"] if prim["tiers"] else 0.0
         after = stages.post_change_burn(scn, d["attribute"], self.settings_fn(), removed)

@@ -82,7 +82,30 @@ class FakeStack:
                         self.spans.setdefault(sp["traceId"], []).append((rs["resource"], ss.get("scope", {}), sp))
 
     # ------------------------------------------------------------ query APIs
+    @staticmethod
+    def _match(labels, matchers):
+        for k, op, v in matchers:
+            have = labels.get(k, "")
+            if op == "=" and have != v:
+                return False
+            if op == "=~" and not re.fullmatch(v, have):
+                return False
+        return True
+
     def prom_query(self, q, t):
+        inc = re.fullmatch(r'sum\(increase\(([a-zA-Z_:][\w:]*)\{(.*)\}\[(\d+)([smhd])\]\)\)', q)
+        if inc:
+            name, body = inc.group(1), inc.group(2)
+            mins = int(inc.group(3)) * {"s": 1 / 60, "m": 1, "h": 60, "d": 1440}[inc.group(4)]
+            matchers = re.findall(r'(\w+)(=~|=)"([^"]*)"', body)
+            total = 0.0
+            for s in self.metrics.values():
+                if s["labels"].get("__name__") != name or not self._match(s["labels"], matchers):
+                    continue
+                pts = sorted(x for x in s["samples"] if t - mins * 60 < x[0] <= t)
+                if len(pts) >= 2:
+                    total += max(0.0, pts[-1][1] - pts[0][1])
+            return {"status": "success", "data": {"resultType": "vector", "result": [{"metric": {}, "value": [t, str(total)]}]}}
         m = re.fullmatch(r'\{chabagan_scenario="([^"]+)"\}\[(\d+)s\]', q)
         if not m:
             return {"status": "success", "data": {"resultType": "vector", "result": []}}

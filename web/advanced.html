@@ -5,40 +5,79 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CHA-BAGAN OPS AI - Part II agent</title>
 <style>
-  :root { --bg:#0f1512; --panel:#17201b; --line:#2a372f; --text:#e6efe9; --dim:#93a59a;
-          --green:#3fb27f; --amber:#e0a43a; --red:#e0574f; --blue:#5aa2e0; --violet:#a98be0; }
+  /* CHA-BAGAN design system: a clean fintech-console look, own brand (tea-garden green + deep ink) */
+  :root { --bg:#f3f5f9; --panel:#ffffff; --line:#e4e8ef; --text:#141b2d; --dim:#6b7489;
+          --green:#0d9f6e; --amber:#d98a0b; --red:#e03b3b; --blue:#2f6fed; --violet:#7c5cff;
+          --brand:#0b7a5a; --brand2:#12b886; --ink:#0f1f33; --chart:#f7f9fc; --soft:#eef2f7;
+          --shadow:0 1px 2px rgba(16,24,40,.04), 0 4px 16px rgba(16,24,40,.06); }
   * { box-sizing:border-box; }
-  body { margin:0; font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; background:var(--bg); color:var(--text); }
-  header { display:flex; flex-wrap:wrap; gap:10px; align-items:center; padding:10px 16px; border-bottom:1px solid var(--line); background:#121a16; position:sticky; top:0; z-index:5; }
-  header h1 { font-size:16px; margin:0 10px 0 0; } header h1 small { color:var(--dim); font-weight:400; }
-  a { color:var(--green); }
-  label { color:var(--dim); font-size:12px; }
-  select, input, button, textarea { font:inherit; color:var(--text); background:#0c110e; border:1px solid var(--line); border-radius:6px; padding:5px 8px; }
-  button { cursor:pointer; background:#1f2b24; } button:hover { border-color:var(--green); }
-  button.primary { background:var(--green); color:#04140b; border-color:var(--green); font-weight:600; }
-  button.warn { background:#3a2a12; border-color:var(--amber); } button.danger { background:#3a1614; border-color:var(--red); }
-  nav.tabs { display:flex; gap:4px; padding:8px 16px 0; border-bottom:1px solid var(--line); flex-wrap:wrap; }
-  nav.tabs button { border-bottom:none; border-radius:8px 8px 0 0; } nav.tabs button.on { background:var(--panel); border-color:var(--green); }
-  main { display:grid; grid-template-columns:290px 1fr; min-height:calc(100vh - 100px); }
-  aside { border-right:1px solid var(--line); padding:12px; overflow:auto; }
-  section { padding:14px 16px; overflow:auto; }
-  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin-bottom:12px; }
-  .card h2 { font-size:12px; text-transform:uppercase; letter-spacing:.6px; color:var(--dim); margin:0 0 8px; }
-  .tag { display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; font-weight:600; border:1px solid var(--line); margin-right:4px; }
-  .ok { color:var(--green); border-color:var(--green); } .bad { color:var(--red); border-color:var(--red); } .amb { color:var(--amber); border-color:var(--amber); } .blu { color:var(--blue); border-color:var(--blue); }
-  table { width:100%; border-collapse:collapse; font-size:13px; } th, td { text-align:left; padding:4px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
-  th { color:var(--dim); font-weight:500; }
-  .sc { display:block; width:100%; text-align:left; margin-bottom:4px; } .sc small { color:var(--dim); }
-  .inc { padding:6px 8px; border:1px solid var(--line); border-radius:8px; margin-bottom:6px; cursor:pointer; } .inc:hover { border-color:var(--green); }
-  pre { white-space:pre-wrap; background:#0c110e; border:1px solid var(--line); border-radius:8px; padding:8px; font-size:12px; max-height:420px; overflow:auto; }
-  .dim { color:var(--dim); } .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:6px 0; }
-  .step { border-left:3px solid var(--line); padding:4px 10px; margin:6px 0; } .step.rej { border-color:var(--red); } .step.pass { border-color:var(--green); }
-  #toast { position:fixed; bottom:14px; right:14px; background:#222; border:1px solid var(--line); padding:8px 12px; border-radius:8px; display:none; max-width:460px; }
+  body { margin:0; font:14px/1.5 "Inter","Segoe UI",system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; flex-wrap:wrap; gap:12px 18px; align-items:center; padding:12px 22px;
+           background:linear-gradient(120deg, var(--ink) 0%, #12324a 55%, var(--brand) 100%); color:#fff;
+           position:sticky; top:0; z-index:5; box-shadow:0 2px 12px rgba(15,31,51,.25); }
+  header h1 { font-size:18px; margin:0 8px 0 0; letter-spacing:.2px; display:flex; align-items:center; gap:10px; }
+  header h1 .logo { width:34px; height:34px; border-radius:10px; background:linear-gradient(135deg,var(--brand2),var(--brand));
+                    display:grid; place-items:center; font-size:18px; box-shadow:0 2px 8px rgba(0,0,0,.25); }
+  header h1 small { color:#b9c6d8; font-weight:400; font-size:12px; display:block; }
+  header a { color:#bff3dd; text-decoration:none; font-weight:600; }
+  header label { color:#b9c6d8; }
+  header select, header input { background:rgba(255,255,255,.12); color:#fff; border-color:rgba(255,255,255,.25); }
+  header select option { color:var(--text); }
+  header #ctl { color:#dce6f2 !important; }
+  header .ok { color:#7ef0bd !important; border-color:#7ef0bd; } header .bad { color:#ffb3b3 !important; border-color:#ffb3b3; }
+  a { color:var(--brand); }
+  label { color:var(--dim); font-size:12px; font-weight:500; }
+  select, input, textarea { font:inherit; color:var(--text); background:#fff; border:1px solid var(--line); border-radius:10px; padding:7px 10px; outline:none; }
+  input:focus, select:focus, textarea:focus { border-color:var(--brand2); box-shadow:0 0 0 3px rgba(18,184,134,.15); }
+  button { font:inherit; cursor:pointer; color:var(--text); background:#fff; border:1px solid var(--line); border-radius:999px;
+           padding:7px 14px; font-weight:600; transition:all .15s ease; }
+  button:hover { border-color:var(--brand2); transform:translateY(-1px); box-shadow:0 3px 10px rgba(16,24,40,.08); }
+  button.primary { background:linear-gradient(135deg,var(--brand2),var(--brand)); color:#fff; border-color:transparent; }
+  button.warn { background:#fff7e8; border-color:#f3c46b; color:#8a5a00; }
+  button.danger { background:#fff0f0; border-color:#f5a3a3; color:#b42323; }
+  header button { background:rgba(255,255,255,.12); color:#fff; border-color:rgba(255,255,255,.3); }
+  header button.danger { background:rgba(224,59,59,.85); border-color:transparent; color:#fff; }
+  nav.tabs { display:flex; gap:6px; padding:12px 22px; background:var(--panel); border-bottom:1px solid var(--line); flex-wrap:wrap; position:sticky; top:62px; z-index:4; }
+  nav.tabs button { border-radius:999px; background:var(--soft); border-color:transparent; color:var(--dim); }
+  nav.tabs button.on { background:var(--ink); color:#fff; box-shadow:0 3px 10px rgba(15,31,51,.25); }
+  nav.tabs button[data-t="live"] { color:#b42323; background:#fff0f0; }
+  nav.tabs button[data-t="live"].on { background:#e03b3b; color:#fff; }
+  nav.tabs button[data-t="live"].on .pulse { background:#fff; }
+  main { display:grid; grid-template-columns:300px 1fr; gap:0; min-height:calc(100vh - 130px); }
+  aside { padding:18px 14px 18px 22px; overflow:auto; }
+  section { padding:18px 22px; overflow:auto; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:16px 18px; margin-bottom:16px; box-shadow:var(--shadow); }
+  .card .card { box-shadow:none; background:var(--chart); border-radius:14px; min-width:170px; }
+  .card h2 { font-size:12px; text-transform:uppercase; letter-spacing:.8px; color:var(--dim); margin:0 0 10px; font-weight:700; }
+  .tag { display:inline-block; padding:2px 10px; border-radius:999px; font-size:12px; font-weight:700; border:1px solid var(--line); margin:2px 4px 2px 0; background:#fff; }
+  .ok { color:var(--green); border-color:#a7e3cb; } .tag.ok { background:#e9f8f1; }
+  .bad { color:var(--red); border-color:#f5b5b5; } .tag.bad { background:#fff0f0; }
+  .amb { color:var(--amber); border-color:#f3d39a; } .tag.amb { background:#fff7e8; }
+  .blu { color:var(--blue); border-color:#b9cdfa; } .tag.blu { background:#eef3ff; }
+  table { width:100%; border-collapse:collapse; font-size:13px; } th, td { text-align:left; padding:8px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--dim); font-weight:600; font-size:12px; text-transform:uppercase; letter-spacing:.4px; }
+  tr:hover td { background:#fafbfd; }
+  .sc { display:block; width:100%; text-align:left; margin-bottom:6px; border-radius:12px; background:#fff; font-weight:600; padding:9px 12px; }
+  .sc small { color:var(--dim); font-weight:400; }
+  .sc:first-child { background:linear-gradient(135deg,#fff0f0,#fff); border-color:#f5b5b5; }
+  .inc { padding:10px 12px; border:1px solid var(--line); border-radius:12px; margin-bottom:8px; cursor:pointer; background:#fff; transition:all .15s; }
+  .inc:hover { border-color:var(--brand2); box-shadow:0 3px 10px rgba(16,24,40,.08); }
+  pre { white-space:pre-wrap; background:var(--chart); border:1px solid var(--line); border-radius:12px; padding:12px; font-size:12px; max-height:420px; overflow:auto; }
+  .dim { color:var(--dim); } .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:8px 0; }
+  .step { border-left:4px solid var(--line); padding:6px 12px; margin:8px 0; background:var(--chart); border-radius:0 10px 10px 0; }
+  .step.rej { border-color:var(--red); background:#fff6f6; } .step.pass { border-color:var(--green); }
+  details summary { cursor:pointer; color:var(--dim); font-weight:600; margin:6px 0; }
+  #toast { position:fixed; bottom:18px; right:18px; background:var(--ink); color:#fff; border:none; padding:12px 16px; border-radius:14px;
+           display:none; max-width:460px; box-shadow:0 10px 30px rgba(15,31,51,.35); font-weight:500; }
+  .kpi { font-size:26px; font-weight:800; letter-spacing:-.5px; }
+  .pulse { display:inline-block; width:9px; height:9px; border-radius:50%; background:#e03b3b; margin-right:6px; animation:pulse 1.4s infinite; }
+  @keyframes pulse { 0% { box-shadow:0 0 0 0 rgba(224,59,59,.6); } 70% { box-shadow:0 0 0 9px rgba(224,59,59,0); } 100% { box-shadow:0 0 0 0 rgba(224,59,59,0); } }
+  @media (max-width: 900px) { main { grid-template-columns:1fr; } aside { padding:12px; } nav.tabs { top:0; position:static; } }
 </style>
 </head>
 <body>
 <header>
-  <h1>🍃 CHA-BAGAN OPS AI <small>Part II · agentic incident commander (R7-R17)</small></h1>
+  <h1><span class="logo">🍃</span><span>CHA-BAGAN OPS AI<small>Agentic incident commander · Kolapata Pay</small></span></h1>
   <a href="/">← Part I</a>
   <div class="row"><label>Actor</label><input id="actor" value="rafi" size="8">
     <label>Role</label><select id="role"><option>sre</option><option>platform</option><option>service_owner</option></select></div>
@@ -48,7 +87,7 @@
     <span id="ctl" class="dim"></span></div>
 </header>
 <nav class="tabs">
-  <button data-t="incident" class="on">Incident</button><button data-t="trajectory">Agent trajectory</button>
+  <button data-t="live" class="on"><span class="pulse"></span>Live (real-time)</button><button data-t="incident">Incident</button><button data-t="trajectory">Agent trajectory</button>
   <button data-t="platform">Platform (14B)</button><button data-t="learn">Calibration · PIR</button><button data-t="query">Query console</button>
 </nav>
 <main>
@@ -60,8 +99,9 @@
   <section id="view"><div class="card dim">Pick a scenario on the left. The agent runs observe → correlate → attribute → decide, then holds each step for the gate.</div></section>
 </main>
 <div id="toast"></div>
+<script src="/auth.js"></script>
 <script>
-let cur = null, tab = "incident", trIdx = 0, trSteps = [];
+let cur = null, tab = "live", trIdx = 0, trSteps = [];
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const who = () => ({actor: $("#actor").value, role: $("#role").value});
@@ -116,6 +156,7 @@ async function act(path, msg) { const r = await api(`/api/advanced/incidents/${c
 async function review(v) { let b = {...who(), verdict: v}; if (v === "correct") { b.object = prompt("Correct object (Kind/name)"); b.field = prompt("Correct field"); b.note = prompt("Note"); } cur = await api(`/api/advanced/incidents/${cur.id}/review`, b); toast("review saved"); render(); }
 
 function render() {
+  if (tab === "live") return renderLive();
   if (tab === "platform") return renderPlatform();
   if (tab === "query") return renderQuery();
   if (!cur) return;
@@ -179,6 +220,8 @@ function renderIncident() {
         ${sg ? `<div class="dim">saga ${sg.status}: ${sg.steps.map(s => `${s.name}:${s.status}`).join(" → ")}</div>` : ""}</div>`; }).join("") + `</div>`;
   }
   if (d.verify) h += `<div class="card"><h2>Verify (R12)</h2><span class="tag ${d.verify.verdict === "resolved" ? "ok" : "amb"}">${esc(d.verify.verdict)}</span> cause removed: <b>${d.verify.cause_removed}</b> · symptom resolved: <b>${d.verify.symptom_resolved}</b><ul class="dim">${d.verify.detail.map(x => `<li>${esc(x)}</li>`).join("")}</ul><div class="dim">${esc(JSON.stringify(d.verify.labels || {}))}</div></div>`;
+  if (d.memory?.length) h += `<div class="card"><h2>Incident memory · we have seen this mechanism before</h2><table>${d.memory.map(m => `<tr><td><a href="#" onclick="openInc('${m.id}');return false">${m.id}</a></td><td>${esc(m.scenario)}</td><td><span class="tag ${cls(m.status)}">${m.status}</span>${m.same_object ? '<span class="tag blu">same object</span>' : ""}</td><td>${m.fix ? esc(m.fix.kind + " " + m.fix.target + " " + m.fix.fields.join(", ")) : '<span class="dim">no fix applied</span>'}</td><td>${m.minutes_to_resolve != null ? m.minutes_to_resolve + " min to resolve" : ""}</td></tr>`).join("")}</table></div>`;
+  if (d.attribute) h += `<div class="card"><h2>Ask the commander (answers only from this incident's evidence)</h2><div class="row"><input id="ask-q" style="flex:1" placeholder="e.g. why not the payments-api deploy? what happens if we approve?"><button class="primary" onclick="askCmd()">Ask</button></div><div id="ask-a"></div></div>`;
   if (d.self_heal_reverts?.length) h += `<div class="card"><h2 class="bad">Self-heal reverted a platform action (META-3)</h2>${d.self_heal_reverts.map(r => `<p>${esc(r.note)}</p>`).join("")}</div>`;
   $("#view").innerHTML = h;
 }
@@ -227,8 +270,92 @@ function renderQuery() {
     <div class="card"><h2>SLO as code</h2><button onclick="api('/api/slo/export').then(r=>$('#qr2').textContent=Object.entries(r).map(([k,v])=>'# '+k+'\\n'+v.openslo+'\\n'+v.prometheus_rules).join('\\n'))">Export OpenSLO + Prometheus rules</button><pre id="qr2"></pre></div>`;
 }
 async function runQ() { const r = await api(`/api/query/${$("#ql").value}?scenario=${encodeURIComponent($("#qs").value)}&q=${encodeURIComponent($("#qq").value)}`); $("#qr").textContent = JSON.stringify(r, null, 1); }
-loadSide();
-setInterval(() => { if (tab === "platform") renderPlatform(); }, 5000);   // live dashboard (14B): polling is enough
+async function liveInject() {
+  const v = $("#lv-val").value, a = $("#lv-author").value, k = $("#lv-kind").value;
+  try { await api("/api/live/inject", {...who(), value: v, author: a, kind: k}); toast(`${k === "kubectl" ? "kubectl edit (no Git commit)" : "git push"}: ledger pending limit -> ${v}. Watch the error rate.`); } catch (e) {}
+  renderLive();
+}
+async function liveReset() { await api("/api/live/reset", who()); toast("demo reset"); await refreshIncs(); renderLive(); }
+async function openLive(id) { cur = await api(`/api/advanced/incidents/${id}`); document.querySelectorAll("nav.tabs button").forEach(x => x.classList.toggle("on", x.dataset.t === "incident")); tab = "incident"; render(); }
+function fmtT(s) { if (s == null) return "-"; const m = Math.floor(s / 60), r = Math.round(s % 60); return m ? `${m}m ${r}s` : `${r}s`; }
+async function renderLive() {
+  let L;
+  try { L = await api("/api/live/status"); } catch (e) { return; }
+  if (tab !== "live") return;
+  const sim = L.simulator || {}, st = L.state || {}, budget = 1 - L.objective;
+  const pts = (L.series || []).filter(p => p.ratio != null);
+  const W = 760, H = 220, P = 34, maxR = Math.max(budget * 20, ...pts.map(p => p.ratio), 0.01);
+  const t0 = L.series?.[0]?.t || 0, t1 = L.series?.[L.series.length - 1]?.t || 1;
+  const X = t => P + (W - 2 * P) * (t - t0) / Math.max(1, t1 - t0), Y = r => H - P - (H - 2 * P) * Math.min(1, r / maxR);
+  const path = pts.map((p, i) => `${i ? "L" : "M"}${X(p.t).toFixed(1)},${Y(p.ratio).toFixed(1)}`).join(" ");
+  const last = pts.length ? pts[pts.length - 1].ratio : null;
+  const marks = (L.timeline || []).filter(e => e.at >= t0).map(e => `<line x1="${X(e.at)}" x2="${X(e.at)}" y1="${P}" y2="${H - P}" stroke="var(--amber)" stroke-dasharray="3 3"/>`).join("");
+  const burning = last != null && last / budget >= 14.4;
+  $("#view").innerHTML = `
+  <div class="card"><h2>Real-time production loop · Kolapata Pay (simulated traffic, REAL telemetry pipeline)</h2>
+    <div class="row">
+      <span class="tag ${L.simulator_age_s != null && L.simulator_age_s < 30 ? "ok" : "bad"}">traffic simulator ${L.simulator_age_s != null ? (L.simulator_age_s < 30 ? "running" : "STOPPED " + Math.round(L.simulator_age_s) + "s ago") : "not started"}</span>
+      <span class="tag ${L.prometheus === "ok" ? "ok" : "bad"}">Prometheus ${esc(L.prometheus)}</span>
+      <span class="tag">watcher: ${esc(L.watcher?.msg || "not running")}</span>
+    </div>
+    <div class="row"><span>cluster <b>${esc(Object.keys(L.cluster)[0])}</b> http1MaxPendingRequests = <b class="${L.cluster[Object.keys(L.cluster)[0]] === L.declared ? "ok" : "bad"}">${esc(L.cluster[Object.keys(L.cluster)[0]])}</b> (Git declares ${esc(L.declared)})</span>
+      <span class="dim">· ${sim.requests ? Math.round(sim.requests / 10) + " req/s · 503 UO " + (100 * (sim.fail_fraction || 0)).toFixed(1) + "%" : ""}</span></div>
+    <div class="kpi ${burning ? "bad" : "ok"}">error rate ${last == null ? "–" : (last * 100).toFixed(2) + "%"} <span style="font-size:14px" class="dim">objective ≤ ${(budget * 100).toFixed(2)}% · burn ${last == null ? "–" : (last / budget).toFixed(1) + "x"}</span></div>
+    <svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:${W}px;background:var(--chart);border-radius:12px;border:1px solid var(--line)">
+      <line x1="${P}" x2="${W - P}" y1="${Y(budget)}" y2="${Y(budget)}" stroke="var(--green)" stroke-dasharray="4 4"/>
+      <text x="${W - P - 4}" y="${Y(budget) - 4}" fill="var(--green)" font-size="11" text-anchor="end">SLO budget ${(budget * 100).toFixed(2)}%</text>
+      <line x1="${P}" x2="${W - P}" y1="${Y(budget * 14.4)}" y2="${Y(budget * 14.4)}" stroke="var(--red)" stroke-dasharray="2 4"/>
+      <text x="${W - P - 4}" y="${Y(budget * 14.4) - 4}" fill="var(--red)" font-size="11" text-anchor="end">page at 14.4x burn</text>
+      ${marks}<path d="${path}" fill="none" stroke="var(--blue)" stroke-width="2.5"/>
+      <text x="${P}" y="${H - 10}" fill="var(--dim)" font-size="11">-30 min</text><text x="${W - P}" y="${H - 10}" fill="var(--dim)" font-size="11" text-anchor="end">now · from Prometheus</text>
+    </svg></div>
+  <div class="card"><h2>1 · Break production (what an engineer might push)</h2>
+    <div class="row"><label>author</label><input id="lv-author" value="${esc(st.change?.author || "farhana.akter@kolapata.example")}" size="30">
+      <label>new http1MaxPendingRequests</label><input id="lv-val" value="1" size="5">
+      <label>how</label><select id="lv-kind"><option value="git">git push (Argo CD auto-syncs)</option><option value="kubectl">kubectl edit (drift, no Git commit)</option></select>
+      <button class="danger" onclick="liveInject()">Make the change in production</button>
+      <button onclick="liveReset()">Reset demo</button></div>
+    <div class="dim">A real git commit in the infra repo, a gitops sync event, the cluster value changes. Nothing else is told: the platform must notice it from telemetry.</div></div>
+  ${renderMap(L)}
+  ${renderImpact(L)}
+  <div class="card"><h2>2 · The platform reacts by itself</h2>
+    ${L.incident ? `<p>Incident <b>${L.incident.id}</b> <span class="tag ${cls(L.incident.status)}">${L.incident.status}</span> ${esc(L.incident.severity || "")} · top cause ${esc(L.incident.top || "")}
+      <button class="primary" onclick="openLive('${L.incident.id}')">${L.incident.status === "AWAITING_APPROVAL" ? "Open incident → approve the fix" : "Open incident"}</button></p>` : `<p class="dim">No open live incident. ${st.injected_at ? "Waiting for the burn to cross the page threshold…" : "Everything healthy."}</p>`}
+    <div class="row"><span class="tag">MTTD ${fmtT(st.mttd_s)}</span><span class="tag">MTTR ${fmtT(st.mttr_s)}</span></div>
+    <table>${(L.timeline || []).map(e => `<tr><td class="dim" style="white-space:nowrap">${new Date(e.at * 1000).toLocaleTimeString()}</td><td style="white-space:nowrap;font-weight:700">${e.t_plus_s != null ? "T+" + fmtT(e.t_plus_s) : ""}</td><td>${esc(e.what)}</td></tr>`).join("")}</table></div>`;
+}
+function renderMap(L) {
+  if (!L.map) return "";
+  const pos = {"client": [60, 90], "payments-api": [250, 90], "kyc-service": [470, 35], "ledger-service": [470, 145], "ledger-db": [680, 145]};
+  const col = e => e.err >= 0.01 ? "var(--red)" : e.err > 0.001 ? "var(--amber)" : "var(--green)";
+  const edges = L.map.edges.map(e => { const [x1, y1] = pos[e.from], [x2, y2] = pos[e.to]; const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+    return `<line x1="${x1 + 55}" y1="${y1}" x2="${x2 - 55}" y2="${y2}" stroke="${col(e)}" stroke-width="${e.err >= 0.01 ? 5 : 3}" marker-end="url(#ah)"/>
+      <text x="${mx}" y="${my - 8}" fill="${col(e)}" font-size="11" text-anchor="middle">${e.rps} req/s · ${(e.err * 100).toFixed(1)}% err${e.flag ? " · " + e.flag : ""}</text>
+      ${e.note ? `<text x="${mx}" y="${my + 16}" fill="var(--dim)" font-size="10" text-anchor="middle">${esc(e.note)}</text>` : ""}`; }).join("");
+  const bad = n => L.map.edges.some(e => e.to === n && e.err >= 0.01);
+  const nodes = Object.entries(pos).map(([n, [x, y]]) => `<rect x="${x - 55}" y="${y - 18}" width="110" height="36" rx="8" fill="#fff" stroke="${bad(n) ? "var(--red)" : "var(--line)"}" stroke-width="2"/><text x="${x}" y="${y + 5}" fill="var(--text)" font-size="12" text-anchor="middle">${n}</text>`).join("");
+  return `<div class="card"><h2>Live service map (from Prometheus, last minute)</h2><svg viewBox="0 0 760 190" style="width:100%;max-width:760px">
+    <defs><marker id="ah" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--dim)"/></marker></defs>${edges}${nodes}</svg></div>`;
+}
+function renderImpact(L) {
+  const I = L.impact; if (!I || I.error) return "";
+  const n = x => x == null ? "–" : Number(x).toLocaleString("en-IN");
+  return `<div class="card"><h2>Business impact & error budget (live)</h2><div class="row">
+    <div class="card" style="margin:0"><div class="dim">failed payments</div><div class="kpi" class="${I.failed_payments ? "bad" : "ok"}">${n(I.failed_payments ?? 0)}</div></div>
+    <div class="card" style="margin:0"><div class="dim">money at risk</div><div class="kpi" class="${I.bdt_at_risk ? "bad" : "ok"}">৳ ${n(I.bdt_at_risk ?? 0)}</div></div>
+    <div class="card" style="margin:0"><div class="dim">30-day error budget left</div><div class="kpi">${I.budget_remaining_pct ?? "–"}%</div></div>
+    <div class="card" style="margin:0"><div class="dim">budget gone in</div><div class="kpi" class="${I.minutes_to_exhaustion != null ? "bad" : "ok"}">${I.minutes_to_exhaustion != null ? fmtT(I.minutes_to_exhaustion * 60) : "not burning"}</div></div></div>
+    <div class="dim">${esc(I.assumption)}: ৳${n(I.avg_payment_bdt)} · budget = 30 days of traffic at the current rate × (1 − objective)</div></div>`;
+}
+async function askCmd() {
+  const q = $("#ask-q").value.trim(); if (!q) return;
+  $("#ask-a").innerHTML = '<span class="dim">thinking…</span>';
+  const r = await api(`/api/advanced/incidents/${cur.id}/ask`, {...who(), question: q});
+  $("#ask-a").innerHTML = `<p>${esc(r.answer)}</p><div class="dim">evidence: ${r.evidence.map(esc).join(", ") || "none"} · answered by <b>${esc(r.source)}</b> · ${r.ms} ms</div>
+    ${r.guardrails.map(g => `<div class="step ${g.verdict === "pass" ? "pass" : "rej"}"><b>${g.layer}</b> ${g.verdict} - ${esc(g.reason)}</div>`).join("")}`;
+}
+loadSide().then(render);
+setInterval(() => { if (tab === "platform") renderPlatform(); if (tab === "live") renderLive(); if (tab === "incident" && cur && /^ADV/.test(cur.id) && ["VERIFYING","QUEUED"].includes(cur.status)) openInc(cur.id); }, 4000);   // live dashboard (14B): polling is enough
 </script>
 </body>
 </html>

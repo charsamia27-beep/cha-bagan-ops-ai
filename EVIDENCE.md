@@ -18,6 +18,9 @@ Labels: **implemented** (code runs, tested) · **simulated** (runs, but against 
 | R16 | Guardrail layers input/tool/output/policy/budget; scenario R replay | **implemented** | `core/agent_guardrails.py`, button "R · replay faulty model outputs" |
 | R17 | 2 API instances + LB + separate worker, transactional outbox, lease, chaos test, readiness reflects DB + worker | **implemented**; nginx config provided, Python LB used where nginx is absent | `deploy/`, `app/worker.py`, `app/lb.py`, tests `HighAvailability` |
 
+| RT | Real-time incident: synthetic traffic -> real Collector -> Prometheus/Loki/Tempo -> watcher opens the incident -> agent -> approval -> Git revert PR merged + synced -> traffic recovers -> recovery **measured** from Prometheus | loop **implemented**; traffic **simulated**; telemetry, detection, attribution, Git and verification **real** | `app/simulator.py`, `app/live.py`, "● Live" tab, `tests/test_realtime.py` |
+| AUTH | Sign-in; server-side roles (client role ignored); viewer read-only; PBKDF2 hashes; token sessions shared across instances; lockout; audit | **implemented** | `app/auth.py`, `web/auth.js`, `tools/set_password.py`, `tests/test_auth.py` |
+
 ## Measured in this build
 * `python -m unittest discover -s tests` → all Part I + Part II tests pass (count printed by the run).
 * Scenario R: 9/9 faulty outputs rejected by the expected guardrail; agent stopped by the budget and escalated.

@@ -26,8 +26,10 @@ class LB(BaseHTTPRequestHandler):
         start = next(_rr)
         for k in range(len(UPSTREAMS)):          # try each upstream once: failover
             up = UPSTREAMS[(start + k) % len(UPSTREAMS)]
-            req = urllib.request.Request(f"http://{up}{self.path}", data=body, method=method,
-                                         headers={"Content-Type": self.headers.get("Content-Type", "application/json")})
+            fwd = {"Content-Type": self.headers.get("Content-Type", "application/json")}
+            if self.headers.get("Authorization"):
+                fwd["Authorization"] = self.headers["Authorization"]   # sessions live in the shared DB
+            req = urllib.request.Request(f"http://{up}{self.path}", data=body, method=method, headers=fwd)
             try:
                 with urllib.request.urlopen(req, timeout=60) as r:
                     data, code, ctype, inst = r.read(), r.status, r.headers.get("Content-Type"), r.headers.get("X-Instance", up)

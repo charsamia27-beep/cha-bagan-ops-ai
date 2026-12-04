@@ -33,7 +33,7 @@ class ScenarioOutcomes(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.adv, cls.store, _, _ = fresh()
-        cls.runs = {sc["id"]: cls.adv.run(sc["id"]) for sc in cls.adv.list_scenarios()}
+        cls.runs = {sc["id"]: cls.adv.run(sc["id"]) for sc in cls.adv.list_scenarios() if sc["id"] != "LIVE"}
 
     def att(self, sid):
         return self.runs[sid]["attribute"]

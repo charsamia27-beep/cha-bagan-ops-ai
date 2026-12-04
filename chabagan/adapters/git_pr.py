@@ -80,6 +80,29 @@ class GitPRRemediation:
         self._run("commit", "-q", "-m", "seed: declared state from the change history")
         return {"backend": self.backend, "head": self._run("rev-parse", "--short", "HEAD")}
 
+    def commit_change(self, obj, field, value, author_email, message):
+        """A person's change straight to main (how the LIVE incident starts). Returns the short sha."""
+        if self.backend == "simulated-git":
+            doc = self.store.get_doc("gitrepo", self.incident or "main") or {"files": {}}
+            doc["files"].setdefault(obj, {})[field] = str(value)
+            self.store.put_doc("gitrepo", self.incident or "main", doc)
+            return hashlib.sha1(f"{obj}{field}{value}{time.time()}".encode()).hexdigest()[:7]
+        self._run("checkout", "-q", "main")
+        rel = self._file(obj)
+        vals = self._read(rel)
+        vals[field] = str(value)
+        self._write(rel, obj, vals)
+        name = author_email.split("@")[0]
+        self._run("add", "-A")
+        subprocess.run([self.git, "-c", f"user.name={name}", "-c", f"user.email={author_email}", "-c", "commit.gpgsign=false",
+                        "commit", "-q", "-m", message], cwd=self.dir, capture_output=True, text=True)
+        return self._run("rev-parse", "--short", "HEAD")
+
+    def exists(self):
+        if self.backend == "simulated-git":
+            return bool(self.store.get_doc("gitrepo", self.incident or "main"))
+        return os.path.exists(os.path.join(self.dir, ".git"))
+
     def declared(self, obj, field):
         if self.backend == "simulated-git":
             doc = self.store.get_doc("gitrepo", self.incident or "main") or {"files": {}}

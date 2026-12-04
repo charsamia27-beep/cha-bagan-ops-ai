@@ -48,6 +48,10 @@ def register(route, ADV, STORE, settings_fn, instance):
     def adv_review(m, body, q):
         return 200, ADV.review(m["iid"], body)
 
+    @route("POST", r"/api/advanced/incidents/(?P<iid>ADV-\d+)/ask")
+    def adv_ask(m, body, q):
+        return 200, ADV.ask(m["iid"], body)
+
     @route("GET", r"/api/advanced/incidents/(?P<iid>ADV-\d+)/pir")
     def adv_pir(m, body, q):
         return 200, ADV.pir(m["iid"])

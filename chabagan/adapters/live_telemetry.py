@@ -17,6 +17,7 @@ Tempo returns span/trace ids base64-encoded and Loki flattens attribute names (d
 db_system): both are translated back here, at the boundary.
 """
 import base64
+import math
 import binascii
 import copy
 import json
@@ -121,12 +122,51 @@ class LiveTelemetry(MetricsQueryPort, LogQueryPort, TraceQueryPort, ChangeEventP
         self.cache_s = cfg.get("cache_s", 15)
         self._cache = {}
         self.name = "+".join(f"{k}:{v}" for k, v in self.mode.items())
+        self._live_q = False
+        self.live_source = None     # LiveScenarioSource, attached by wiring (the real-time scenario)
 
     # ------------------------------------------------------------ catalogue + changes (fixture/git source)
     def list(self):
-        return self.fixture.list()
+        items = list(self.fixture.list())
+        if self.live_source:
+            items = [self.live_source.item()] + items
+        return items
+
+    def _is_live(self, sid):
+        return self.live_source is not None and str(sid).upper() == "LIVE"
+
+    def _window(self, sid):
+        """(start_epoch, end_epoch) of a scenario - the live one moves with the clock."""
+        from chabagan.core.timeutil import parse_iso
+        if self._is_live(sid):
+            w = self.live_source.skeleton()[1]["window"]
+        else:
+            w = self.fixture.raw(sid)[1]["window"]
+        return parse_iso(w["start"]), parse_iso(w["end"])
+
+    def load_live(self):
+        """The real-time scenario: every signal MUST come from the live backends (there is nothing stored)."""
+        it, raw = self.live_source.skeleton()
+        live = copy.deepcopy(raw)
+        sources = {"changes": "platform change log (git commits + gitops syncs recorded live)"}
+        for sig, fetch in (("metrics", self._fetch_metrics), ("logs", self._fetch_logs), ("traces", self._fetch_traces)):
+            try:
+                fetch("LIVE", raw, live)
+                self.breakers[sig].ok()
+                sources[sig] = {"metrics": "prometheus", "logs": "loki", "traces": "tempo"}[sig] + " (live, real time)"
+            except Exception as e:
+                self.breakers[sig].fail(e)
+                if sig == "metrics":
+                    raise RuntimeError(f"live metrics unavailable ({str(e)[:120]}): is the Docker stack up and the "
+                                       "simulator running?")
+                sources[sig] = f"unavailable ({str(e)[:80]}) - incident continues without it (labelled)"
+        scn = self.fixture.normalise(it, live)
+        scn["sources"] = sources
+        return scn
 
     def list_changes(self, sid):
+        if self._is_live(sid):
+            return self.load(sid)["changes"]
         return self.fixture.list_changes(sid)
 
     def any_live(self):
@@ -134,6 +174,8 @@ class LiveTelemetry(MetricsQueryPort, LogQueryPort, TraceQueryPort, ChangeEventP
 
     # ------------------------------------------------------------ load one scenario
     def load(self, sid):
+        if self._is_live(sid):
+            return self.load_live()
         if not self.any_live():
             return self.fixture.load(sid)
         hit = self._cache.get(sid)
@@ -228,7 +270,9 @@ class LiveTelemetry(MetricsQueryPort, LogQueryPort, TraceQueryPort, ChangeEventP
             sk = next((c for c in skeleton if c["name"] == name and c.get("labels", {}) == labels), None)
             vals = [None] * points
             for t, v in r.get("values", []):
-                i = int(round((float(t) - start) / step))
+                # a cumulative sample belongs to the minute it closes: (i-1, i] -> i, so an increase is
+                # never dated before the event that caused it (live samples are not minute-aligned)
+                i = math.ceil((float(t) - start) / step - 1e-6)
                 if 0 <= i < points:
                     vals[i] = float(v)
             out.append({"name": name, "labels": labels, "values": vals,
@@ -276,7 +320,7 @@ class LiveTelemetry(MetricsQueryPort, LogQueryPort, TraceQueryPort, ChangeEventP
     def _fetch_traces(self, sid, raw, live):
         # tools/live_load.py shifts span times to "now" before sending (Tempo files blocks by ingestion time)
         # and records the shift in the resource attribute chabagan.time_shift_ns; it is undone here (ACL).
-        ids = self._tempo_ids(f'{{ resource.chabagan.scenario = "{sid}" }}')
+        ids = self._tempo_ids(f'{{ resource.chabagan.scenario = "{sid}" }}', limit=150 if sid == "LIVE" else 1000)
         resource_spans = []
         for tid in ids:
             t = http_get(f"{self.urls['traces']}/api/traces/{tid}", self.timeout)
@@ -318,6 +362,8 @@ class LiveTelemetry(MetricsQueryPort, LogQueryPort, TraceQueryPort, ChangeEventP
 
     # ------------------------------------------------------------ ad-hoc evidence queries (R9)
     def _route(self, sig, live_fn, fixture_fn):
+        if self._live_q:
+            return live_fn()
         if self.mode[sig] == "live" and self.breakers[sig].allow():
             try:
                 res = live_fn()
@@ -336,11 +382,12 @@ class LiveTelemetry(MetricsQueryPort, LogQueryPort, TraceQueryPort, ChangeEventP
         return res
 
     def query_metrics(self, sid, q):
+        self._live_q = self._is_live(sid)
         def live():
-            scn = self.fixture.load(sid)
+            _, end = self._window(sid)
             sq = scope_promql(q, sid)
             d = http_get(f"{self.urls['metrics']}/api/v1/query?query={urllib.parse.quote(sq)}"
-                         f"&time={scn['window']['end_epoch'] + 1}", self.timeout)
+                         f"&time={end + 1}", self.timeout)
             if d.get("status") != "success":
                 raise RuntimeError(d.get("error", "query failed"))
             res = d["data"]["result"]
@@ -350,10 +397,11 @@ class LiveTelemetry(MetricsQueryPort, LogQueryPort, TraceQueryPort, ChangeEventP
         return self._route("metrics", live, lambda: self.fixture.query_metrics(sid, q))
 
     def query_logs(self, sid, q):
+        self._live_q = self._is_live(sid)
         def live():
-            scn = self.fixture.load(sid)
+            ws, we = self._window(sid)
             sq = scope_logql(q, sid)
-            lo, hi = int((scn["window"]["start_epoch"] - 3600) * 1e9), int((scn["window"]["end_epoch"] + 3600) * 1e9)
+            lo, hi = int((ws - 3600) * 1e9), int((we + 3600) * 1e9)
             d = http_get(f"{self.urls['logs']}/loki/api/v1/query_range?query={urllib.parse.quote(sq)}"
                          f"&start={lo}&end={hi}&limit=500", self.timeout)
             if d.get("status") != "success":
@@ -363,8 +411,8 @@ class LiveTelemetry(MetricsQueryPort, LogQueryPort, TraceQueryPort, ChangeEventP
         return self._route("logs", live, lambda: self.fixture.query_logs(sid, q))
 
     def query_traces(self, sid, q):
+        self._live_q = self._is_live(sid)
         def live():
-            scn = self.fixture.load(sid)
             sq = scope_traceql(q, sid)
             ids = self._tempo_ids(sq, limit=100)
             d = {"traces": [{"traceID": i} for i in ids]}
