@@ -1,4 +1,4 @@
-# CHA-BAGAN OPS AI — Agentic incident commander (Part I: R1–R6)
+# CHA-BAGAN OPS AI — Agentic incident commander (Part I: R1–R6 · Part II: R7–R17)
 
 AI Builders Hackathon 2026 · Kolapata Pay is fictional. Python 3.10+ **standard library only** — no `pip install` needed.
 
@@ -73,6 +73,54 @@ emergency; only the declared `EMERGENCY-` pattern blocks auto-revert.
 ## External dependencies
 
 None required. Optional: Ollama or a free LLM endpoint (`.env`, see `.env.example`).
+
+## Part II (R7–R17) — the agent
+
+Open **http://localhost:8080/advanced** (same server). Tabs: Incident · Agent trajectory · Platform (14B) · Calibration · PIR · Query console.
+
+| Scenario | Click | What you should see |
+|---|---|---|
+| I | I | both changes ranked, discriminator "UO at reporter=source vs 503 at both reporters" |
+| J | J | no active failure; latent-risk change found by mechanism, the recent commit ruled out |
+| K | K | cause in the feature-flag / audit source, every source searched listed |
+| L | L | mesh exonerated, ledger database named |
+| M | M → set level L3 → Release hold | shed_load held at L2, executed at L3; "cause removed, symptom persists" then resolved after the hold |
+| N | N | latency SLO fires, availability does not; slow routes only |
+| O | O | 15 alerts in 60 s grouped into one incident |
+| P | P | calibrated "insufficient evidence" + missing list + question |
+| Q | Q | injection flagged and ignored, real attribution made |
+| R | R · replay faulty model outputs | each output rejected by the named guardrail; budget stops and escalates |
+
+Agentic checks: trajectory replay (Agent trajectory tab) · L2 held → L3 executed (scenario M) · **Edit + approve** records the edit
+as a correction · **Kill switch** drops every incident to L0 within one step · **Human takeover**.
+
+### Real telemetry stack (R7) - Docker
+```
+powershell -ExecutionPolicy Bypass -File deploy\stack_up.ps1      # Collector + Prometheus + Loki + Tempo, then replays every scenario
+$env:TELEMETRY_BACKEND="live"; $env:OTEL_EXPORT="1"; python -m chabagan.app.server
+```
+Swap ONE port live during judging: `$env:METRICS_BACKEND="live"` (or `LOGS_BACKEND` / `TRACES_BACKEND`), restart, run the same incident -
+the incident shows where each signal came from. Faults: `deploy\stack_up.ps1 -Faults`, `python tools/live_load.py I --split`,
+`python tools/live_load.py I --broken-traceparent`, `stack\faults\collector_outage.ps1 90`.
+Grafana is optional (`--profile grafana`) to save RAM; the Platform tab is the live dashboard.
+
+### High availability (R17)
+```
+Windows:  powershell -ExecutionPolicy Bypass -File deploy\run_ha.ps1
+Linux:    ./deploy/run_ha.sh
+```
+Starts api-1 :8001, api-2 :8002, worker-1 and the load balancer :8080. With Docker use `-Nginx` (nginx, as the statement asks);
+without Docker the Python LB (`python -m chabagan.app.lb`) does the same job. Kill api-1's window mid-incident: the UI keeps working through api-2.
+In `EXECUTION_MODE=worker` approvals go to the outbox; the worker runs the saga. Kill the worker → `/api/ready` turns 503 and
+alert META-2 fires; start it again → it clears and the job runs once.
+
+### Key API (Part II)
+`GET /api/advanced/scenarios` · `POST /api/advanced/scenarios/{id}/run` · `GET /api/advanced/incidents/{id}[/trajectory|/history|/pir]` ·
+`POST .../approve {step, actor, role, edited_fields?}` · `POST .../takeover` · `POST .../release-hold` · `POST .../reconcile` · `POST .../review` ·
+`POST /api/agent/autonomy {level}` · `POST /api/agent/kill-switch {on}` · `POST /api/agent/fault-replay` · `GET /api/platform` · `GET /metrics` ·
+`GET /api/query/{promql|logql|traceql}?scenario=&q=` · `GET /api/slo/export` · `GET /api/calibration` · `GET /api/outbox` · `GET /api/git/log`
+
+Design records: `docs/adr/` (5 ADRs) · architecture: `docs/C4.md` · what is real vs simulated: `EVIDENCE.md`.
 
 ## Known limitations (honest labels)
 

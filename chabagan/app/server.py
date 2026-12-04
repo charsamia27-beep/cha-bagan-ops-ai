@@ -12,10 +12,12 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from chabagan.core.errors import DomainError
-from chabagan.app.wiring import build, load_settings, ROOT
+from chabagan.app.wiring import build, build_advanced, load_settings, ROOT
+from chabagan.app import routes_advanced
 
 SETTINGS = load_settings()
 SERVICE, STORE = build(SETTINGS)
+ADV = build_advanced(STORE, SERVICE.settings)
 INSTANCE = os.environ.get("INSTANCE_NAME", f"api-{os.getpid()}")
 STATS = {"requests": 0, "errors": 0, "started": time.time()}
 
@@ -36,11 +38,21 @@ def health(m, body, q):
 
 @route("GET", "/api/ready")
 def ready(m, body, q):
+    """Readiness = the shared DB answers AND (in worker mode) a worker heartbeat is fresh."""
     try:
         STORE.ping()
-        return 200, {"ready": True, "instance": INSTANCE, "store": "ok"}
     except Exception as e:
         return 503, {"ready": False, "instance": INSTANCE, "store": str(e)}
+    mode = SERVICE.settings().get("execution_mode", "inline")
+    out = {"ready": True, "instance": INSTANCE, "store": "ok", "execution_mode": mode}
+    if mode == "worker":
+        hb = ADV.meta.workers()
+        age = min((time.time() - w["at"] for w in hb), default=None)
+        out["worker_heartbeat_age_s"] = round(age, 1) if age is not None else None
+        if age is None or age > SERVICE.settings()["meta"]["worker_stall_seconds"]:
+            out.update(ready=False, reason="worker heartbeat missing or stale: actions would queue but not run")
+            return 503, out
+    return 200, out
 
 
 @route("GET", "/api/status")
@@ -153,6 +165,9 @@ def reset(m, body, q):
     return 200, {"reset": True}
 
 
+routes_advanced.register(route, ADV, STORE, SERVICE.settings, INSTANCE)
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "ChaBaganOps/1.0"
 
@@ -172,9 +187,15 @@ class Handler(BaseHTTPRequestHandler):
         STATS["requests"] += 1
         path, _, qs = self.path.partition("?")
         q = dict(p.split("=", 1) for p in qs.split("&") if "=" in p)
-        if method == "GET" and (path == "/" or path == "/index.html"):
-            with open(os.path.join(ROOT, "web", "index.html"), "rb") as fh:
+        if method == "GET" and path in ("/", "/index.html", "/advanced", "/advanced.html"):
+            page = "advanced.html" if path.startswith("/advanced") else "index.html"
+            with open(os.path.join(ROOT, "web", page), "rb") as fh:
                 return self._send(200, fh.read(), "text/html; charset=utf-8")
+        if method == "GET" and path == "/metrics":
+            if "openmetrics" in (self.headers.get("Accept") or ""):
+                return self._send(200, ADV.meta.prometheus_text(openmetrics=True).encode(),
+                                  "application/openmetrics-text; version=1.0.0; charset=utf-8")
+            return self._send(200, ADV.meta.prometheus_text().encode(), "text/plain; version=0.0.4")
         body = {}
         if method in ("POST", "PATCH"):
             length = int(self.headers.get("Content-Length") or 0)

@@ -63,3 +63,8 @@ class ActionRefused(DomainError):
 class SourceUnavailable(DomainError):
     http_status = 503
     code = "SOURCE_UNAVAILABLE"
+
+
+class AgentConflict(DomainError):
+    http_status = 409
+    code = "AGENT_CONFLICT"

@@ -1,30 +1,85 @@
 {
   "_comment": "All tunable values live here, not in code. Judges may change the objective and expect a recompute.",
   "slo": {
-    "default": { "objective": 0.999, "window_days": 30 },
+    "default": {
+      "objective": 0.999,
+      "window_days": 30
+    },
     "services": {}
   },
-  "edge_services_default": ["gateway-edge", "payments-api", "ledger-service", "kyc-service", "fx-rates-service"],
+  "edge_services_default": [
+    "gateway-edge",
+    "payments-api",
+    "ledger-service",
+    "kyc-service",
+    "fx-rates-service"
+  ],
   "exclusions": {
-    "canary": { "enabled": true, "explain": "traffic matched by an active canary route" },
-    "mesh_rejected": { "enabled": true, "explain": "requests rejected by the mesh local rate limiter before the app saw them" },
-    "retried_attempts": { "enabled": true, "explain": "retry attempts of a request that already counts as failed" }
+    "canary": {
+      "enabled": true,
+      "explain": "traffic matched by an active canary route"
+    },
+    "mesh_rejected": {
+      "enabled": true,
+      "explain": "requests rejected by the mesh local rate limiter before the app saw them"
+    },
+    "retried_attempts": {
+      "enabled": true,
+      "explain": "retry attempts of a request that already counts as failed"
+    }
   },
   "burn_ladder": [
-    { "tier": 1, "long_s": 3600,   "short_s": 300,   "threshold": 14.4 },
-    { "tier": 2, "long_s": 21600,  "short_s": 1800,  "threshold": 6.0 },
-    { "tier": 3, "long_s": 86400,  "short_s": 7200,  "threshold": 3.0 },
-    { "tier": 4, "long_s": 259200, "short_s": 21600, "threshold": 1.0 }
+    {
+      "tier": 1,
+      "long_s": 3600,
+      "short_s": 300,
+      "threshold": 14.4
+    },
+    {
+      "tier": 2,
+      "long_s": 21600,
+      "short_s": 1800,
+      "threshold": 6.0
+    },
+    {
+      "tier": 3,
+      "long_s": 86400,
+      "short_s": 7200,
+      "threshold": 3.0
+    },
+    {
+      "tier": 4,
+      "long_s": 259200,
+      "short_s": 21600,
+      "threshold": 1.0
+    }
   ],
   "long_window_assumption": "observed_short",
   "_long_window_assumption_help": "A 5-minute fixture has no long window. 'observed_short' (default) = only tiers whose short window is covered by the data are evaluated, long window extrapolated as if the rate held (Appendix C). 'sustained' = the rate held over every window. 'clean_prior' = traffic before the fixture was error-free (errata #5). All three are always shown; this key picks which one decides paging.",
   "safety": {
     "human_recency_minutes": 30,
     "emergency_pattern_default": "^EMERGENCY-",
-    "bot_author_patterns": ["bot", "svc-", "system:", "serviceaccount", "argocd", "flux", "ci@", "renovate", "dependabot","remediation-agent"],
+    "bot_author_patterns": [
+      "bot",
+      "svc-",
+      "system:",
+      "serviceaccount",
+      "argocd",
+      "flux",
+      "ci@",
+      "renovate",
+      "dependabot"
+    ],
     "max_verification_failures": 1,
-    "approver_roles": ["sre", "platform"],
-    "closer_roles": ["sre", "platform", "manager"]
+    "approver_roles": [
+      "sre",
+      "platform"
+    ],
+    "closer_roles": [
+      "sre",
+      "platform",
+      "manager"
+    ]
   },
   "autonomy_level": "L3",
   "reasoning": {
@@ -35,13 +90,257 @@
       "model": "qwen2.5:7b-instruct",
       "api_key_env": "LLM_API_KEY",
       "timeout_s": 40
+    },
+    "breaker": {
+      "failures": 2,
+      "reset_s": 30
     }
   },
   "remediation": {
     "adapter": "simulated",
     "simulated_recovered_error_rate": 0.0003
   },
-  "fixture_dirs": ["fixtures/corrected", "fixtures", "demo_fixtures"],
+  "fixture_dirs": [
+    "fixtures/corrected",
+    "fixtures",
+    "demo_fixtures"
+  ],
   "db_path": "data/chabagan.db",
-  "server": { "host": "127.0.0.1", "port": 8080 }
+  "server": {
+    "host": "127.0.0.1",
+    "port": 8080
+  },
+  "advanced": {
+    "_help": "Part II: 72 h SLO evaluation (R8) and the agent. Objectives and selectors live here, not in code.",
+    "fixture_dirs": [
+      "fixtures/advanced",
+      "fixtures/advanced/variants"
+    ],
+    "primary_slo": "payments-availability",
+    "latency_slo": "charge-latency-300ms",
+    "merchant_slo": "merchant-M-1007",
+    "slos": [
+      {
+        "id": "payments-availability",
+        "kind": "availability",
+        "objective": 0.999,
+        "budgeting_method": "occurrences",
+        "description": "user-visible success of payments-api; a failed call to an upstream surfaces as the caller's (reporter=source/waypoint) 5xx",
+        "good": [
+          {
+            "name": "istio_requests_total",
+            "labels": {
+              "reporter": "destination",
+              "destination_service": "payments-api",
+              "response_code": "~2.."
+            },
+            "absent": [
+              "pod",
+              "route"
+            ]
+          }
+        ],
+        "bad": [
+          {
+            "name": "istio_requests_total",
+            "labels": {
+              "reporter": "destination",
+              "destination_service": "payments-api",
+              "response_code": "~5.."
+            },
+            "absent": [
+              "pod",
+              "route"
+            ]
+          },
+          {
+            "name": "istio_requests_total",
+            "labels": {
+              "reporter": "~source|waypoint",
+              "source_workload": "payments-api",
+              "response_code": "~5..|429"
+            }
+          }
+        ]
+      },
+      {
+        "id": "charge-latency-300ms",
+        "kind": "latency",
+        "objective": 0.993,
+        "page_tiers": [
+          1,
+          2,
+          3
+        ],
+        "budgeting_method": "occurrences",
+        "description": "99.3% of /v1/payments/charge requests complete in <= 300 ms; tier 4 is a ticket (FAQ)",
+        "good": [
+          {
+            "name": "istio_request_duration_milliseconds_bucket",
+            "labels": {
+              "reporter": "destination",
+              "destination_service": "payments-api",
+              "route": "/v1/payments/charge",
+              "le": "300"
+            }
+          }
+        ],
+        "total": [
+          {
+            "name": "istio_request_duration_milliseconds_count",
+            "labels": {
+              "reporter": "destination",
+              "destination_service": "payments-api",
+              "route": "/v1/payments/charge"
+            }
+          }
+        ]
+      },
+      {
+        "id": "merchant-M-1007",
+        "kind": "ratio",
+        "objective": 0.99,
+        "page_tiers": [
+          1,
+          2
+        ],
+        "budgeting_method": "timeslices",
+        "timeline": false,
+        "description": "per-merchant SLI: one merchant can fail completely inside a healthy aggregate",
+        "good": [
+          {
+            "name": "payments_requests_total",
+            "labels": {
+              "merchant": "M-1007",
+              "outcome": "success"
+            }
+          }
+        ],
+        "bad": [
+          {
+            "name": "payments_requests_total",
+            "labels": {
+              "merchant": "M-1007",
+              "outcome": "error"
+            }
+          }
+        ]
+      },
+      {
+        "id": "payout-route",
+        "kind": "availability",
+        "objective": 0.999,
+        "min_events_per_hour": 120,
+        "timeline": false,
+        "description": "low-traffic route: guarded, a single failure must not page",
+        "good": [
+          {
+            "name": "istio_requests_total",
+            "labels": {
+              "reporter": "destination",
+              "destination_service": "payments-api",
+              "route": "/v1/payments/payout",
+              "response_code": "~2.."
+            }
+          }
+        ],
+        "bad": [
+          {
+            "name": "istio_requests_total",
+            "labels": {
+              "reporter": "destination",
+              "destination_service": "payments-api",
+              "route": "/v1/payments/payout",
+              "response_code": "~5.."
+            }
+          }
+        ]
+      }
+    ],
+    "incident_window_minutes": 30,
+    "alert_storm_min": 5,
+    "slow_span_ms": 300,
+    "hold_minutes": 10,
+    "own_principals": [
+      "cha-bagan-ops",
+      "system:serviceaccount:ops:cha-bagan-ops"
+    ],
+    "query_budget_per_incident": 40
+  },
+  "agent": {
+    "_help": "R15/R16. Guardrails are enforced by code; this file only sets limits.",
+    "autonomy_per_action": {
+      "shed_load": "L3",
+      "retry_with_backoff": "L3",
+      "refresh": "L3",
+      "circuit_break": "L3",
+      "open_revert_pr": "L1",
+      "propose_change_outside_git": "L1",
+      "roll_back": "L2",
+      "apply_out_of_band": "L2",
+      "quarantine": "L2",
+      "escalate": "L3",
+      "escalate_to_owner": "L3",
+      "ask_operator": "L3"
+    },
+    "tools": {
+      "read": [
+        "query_metrics",
+        "query_logs",
+        "get_trace",
+        "list_changes",
+        "get_revision"
+      ],
+      "propose": [
+        "propose_attribution",
+        "propose_plan",
+        "ask_operator"
+      ],
+      "write": [
+        "open_revert_pr",
+        "apply_simulated_action",
+        "merge_pr",
+        "sync_gitops",
+        "shed_load"
+      ]
+    },
+    "budgets": {
+      "max_agent_steps": 14,
+      "max_tool_calls": 40,
+      "max_tokens": 60000,
+      "max_wall_clock_seconds": 300,
+      "max_identical_plans": 2,
+      "max_actions_per_hour": 3
+    },
+    "approvals": {
+      "timeout_minutes": 10,
+      "on_timeout": "escalate"
+    },
+    "faults_file": "fixtures/agentic/llm-faults.json",
+    "default_autonomy": "L2",
+    "_default_autonomy_help": "Global autonomy ceiling an operator can raise/lower at runtime (L0 observe, L1 suggest, L2 act with approval, L3 act alone for allowlisted reversible actions). Model output can never raise it."
+  },
+  "execution_mode": "inline",
+  "_execution_mode_help": "inline = Part I actions run in the request (simple demo). worker = actions go through the outbox and the separate worker (R17, 14A).",
+  "meta": {
+    "otlp_endpoint": "http://localhost:4318",
+    "export": false,
+    "_help": "R13: set otlp_endpoint to http://localhost:4318 to also send the platform's own traces/logs/metrics to the OpenTelemetry Collector",
+    "worker_stall_seconds": 30,
+    "queue_age_seconds": 60,
+    "own_slo_objective": 0.99,
+    "_export_help": "true = send the platform's own spans to the Collector (queued and retried while it is down, sent once). Env OTEL_EXPORT=1."
+  },
+  "telemetry_backend": {
+    "_help": "Swap a telemetry port by configuration only: 'fixture' (stored JSON) or 'live' (Prometheus/Loki/Tempo fed through the OpenTelemetry Collector). 'preferred' is the default for all three; metrics/logs/traces override one port. Env: TELEMETRY_BACKEND, METRICS_BACKEND, LOGS_BACKEND, TRACES_BACKEND.",
+    "preferred": "fixture",
+    "prometheus": "http://localhost:9090",
+    "loki": "http://localhost:3100",
+    "tempo": "http://localhost:3200",
+    "collector": "http://localhost:4318",
+    "timeout_s": 3,
+    "breaker_failures": 2,
+    "breaker_reset_s": 20,
+    "cache_s": 15
+  }
 }

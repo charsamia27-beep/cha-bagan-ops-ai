@@ -45,3 +45,36 @@ B (no page) → A (cause + evidence) → A-te auto-agent execute → 409 RECENT_
 - Protita choto change-er por commit dao.
 - `.env` kokhono commit korbe na.
 - Code freeze-er por kono code change korbe na.
+
+---
+
+## Part II (R7–R17) — ke ki explain korbe
+
+**Person 1 (Telemetry + SLO, R7–R9):** `core/timeseries.py` (72 ghontar counter theke SLI, counter reset, scrape gap = no-data,
+burn ladder, OpenSLO export), `core/mechanism.py` (response flag × reporter diye mechanism), `core/correlate.py` (trace_id diye
+log-trace join, alert storm), `adapters/advanced_fixture.py` + `adapters/live_telemetry.py` (Prometheus/Loki/Tempo, circuit breaker, failover).
+Demo: Query console tab e PromQL chalao; scenario O te "15 alert → 1 incident" dekhao.
+
+**Person 2 (Attribution, R10 + R14):** `core/changes.py` (git/gitops/k8s audit/feature flag sob ek shape e; author vs merger vs bot),
+`core/advanced.py` → `attribute_stage` (mechanism diye ranking, ruled-out list, insufficient evidence). Calibration · PIR tab:
+confirm/correct → calibration report, correction porer run e kaje lage.
+Demo: I (discriminator), J (recent commit ruled out), K, L, P, Q.
+
+**Person 3 (Agent + guardrail + remediation, R11/R12/R15/R16):** `core/agent.py` (bounded loop, protiti step e kill switch/budget check,
+trajectory record), `core/agent_guardrails.py` (input/tool/output/policy/budget), `core/saga.py` + `adapters/git_pr.py`
+(asol git repo te field-level PR, CI, merge, compensation), `verify_stage` (cause removed vs symptom resolved).
+Demo: R button (9/9 rejected), M (L2 e hold → L3 dile execute), http2 te "Edit + approve", Kill switch.
+
+**Person 4 (Platform + HA, R13/R17 + UI):** `core/meta.py` (nijer span/metric/log, own SLO, META-1/2/3 alert),
+`adapters/sqlite_store.py` (docs, outbox, lease, heartbeat), `app/worker.py`, `app/lb.py`, `deploy/` (nginx, run_ha.ps1),
+`app/routes_advanced.py`, `web/advanced.html`.
+Demo: `deploy\run_ha.ps1` chalao → approve → outbox → worker; worker bondho koro → `/api/ready` 503 + META-2 fire.
+
+Judge jodi jiggesh kore "eta ki real?" → `EVIDENCE.md` dekhao (implemented / simulated / measured / proposed).
+
+### Real telemetry (Docker) — Person 1 ar Person 4 er demo
+1. Docker Desktop chalu koro (shobuj "Engine running").
+2. `powershell -ExecutionPolicy Bypass -File deploy\stack_up.ps1` → Collector, Prometheus, Loki, Tempo chalu hobe ar shob scenario Collector diye pathano hobe. Sheshe `status` table e protiti scenario er series/lines/traces dekhabe.
+3. `$env:TELEMETRY_BACKEND="live"; python -m chabagan.app.server` → incident e "metrics: prometheus (live, via the Collector)" lekha ashbe.
+4. Judge "ekta port swap koro" bolle: `$env:METRICS_BACKEND="live"` diye server restart → same incident abar run → same answer, source label bodlabe.
+5. Fault dekhate: `python tools/live_load.py I --broken-traceparent` (Correlate e "broken traceparent"), `deploy\stack_up.ps1 -Faults` + `python tools/live_load.py I --split` ("split tail sampler"), `stack\faults\collector_outage.ps1 90` (Platform tab e degraded label, pore queue ekbari pathay).

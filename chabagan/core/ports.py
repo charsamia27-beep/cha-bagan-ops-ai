@@ -73,6 +73,11 @@ class ReasoningPort(ABC):
     def judge_intent(self, revision, context):
         """-> {"reading": "mistake|deliberate_mitigation|unclear", "why": str}"""
 
+    def propose_plan(self, context):
+        """Part II: propose ONE next remediation as JSON {action, target, field, to_value, evidence[],
+        idempotency_key}. Untrusted; core/agent_guardrails.py checks it."""
+        return None
+
     @abstractmethod
     def narrate(self, facts):
         """-> {"narrative": str, "unknowns": [str]}"""
@@ -105,3 +110,55 @@ class ClockPort(ABC):
     @abstractmethod
     def set_replay_time(self, epoch):
         """fixture replay: 'now' is the end of the replayed window"""
+
+
+# ---------------------------------------------------------------- Part II ports (Section 19)
+class MetricsQueryPort(ABC):
+    """PromQL-shaped metric evidence. Adapters: fixture (mini-PromQL) and live Prometheus."""
+
+    @abstractmethod
+    def query_metrics(self, scenario_id, promql): ...
+
+
+class LogQueryPort(ABC):
+    """LogQL-shaped log evidence. Adapters: fixture (mini-LogQL) and live Loki."""
+
+    @abstractmethod
+    def query_logs(self, scenario_id, logql): ...
+
+
+class TraceQueryPort(ABC):
+    """TraceQL-shaped trace evidence. Adapters: fixture (mini-TraceQL) and live Tempo."""
+
+    @abstractmethod
+    def query_traces(self, scenario_id, traceql): ...
+
+
+class ChangeEventPort(ABC):
+    """Change events from git, gitops, Kubernetes audit and feature flags, one normalised shape."""
+
+    @abstractmethod
+    def list_changes(self, scenario_id): ...
+
+
+class NotificationPort(ABC):
+    """Who gets told: on-call escalation, owner pages. Adapters: store notifier, webhook."""
+
+    @abstractmethod
+    def notify(self, to, subject, body, incident_id=None): ...
+
+
+class GitRemediationPort(ABC):
+    """Field-level revert PRs. Adapters: local git CLI repo, simulated git."""
+
+    @abstractmethod
+    def open_pr(self, incident_id, obj, fields, key, dry_run=False): ...
+
+    @abstractmethod
+    def merge(self, pr): ...
+
+    @abstractmethod
+    def close(self, pr): ...
+
+    @abstractmethod
+    def revert_merge(self, pr): ...

@@ -4,12 +4,28 @@
   python -m chabagan.app.cli run A          # run the chain for one scenario, print a summary
   python -m chabagan.app.cli run-all        # A..H (and any other scenario files found)
   python -m chabagan.app.cli reset          # wipe the local database (demo reset)
+  python -m chabagan.app.cli adv-all        # Part II: run the agent on I..Q + variants, then scenario R
 """
 import json
 import sys
 from collections import Counter
 
-from chabagan.app.wiring import build
+from chabagan.app.wiring import build, build_advanced
+
+
+def adv_all(svc, store):
+    adv = build_advanced(store, svc.settings)
+    print(f"{'scenario':24s} {'status':18s} {'sev':12s} {'attribution':24s} mechanism / top cause")
+    for sc in adv.list_scenarios():
+        d = adv.run(sc["id"])
+        a = d.get("attribute") or {}
+        top = (a.get("candidates") or [{}])[0]
+        cause = (f"{top.get('object')} {top.get('field', '')}".strip() if top else "") or (a.get("dependency") or {}).get("name", "")
+        print(f"{sc['id']:24s} {d['status']:18s} {str(d.get('severity')):12s} {str(a.get('status')):24s} "
+              f"{a.get('mechanism')} | {cause}")
+    r = adv.replay_faults({"actor": "cli"})
+    ok = sum(x["match"] for x in r["fault_replay"]["rows"])
+    print(f"{'R (fault replay)':24s} {r['status']:18s} {ok}/{len(r['fault_replay']['rows'])} rejected by the expected guardrail")
 
 
 def inspect(svc, sid):
@@ -62,6 +78,8 @@ def main(argv):
     elif cmd == "run-all":
         for s in svc.list_scenarios():
             summary(svc.run_scenario(s["id"]))
+    elif cmd == "adv-all":
+        adv_all(svc, store)
     elif cmd == "reset":
         store.reset_all()
         print("database reset")

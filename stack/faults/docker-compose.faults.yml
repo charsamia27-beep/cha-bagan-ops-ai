@@ -1,0 +1,21 @@
+# R7 pipeline faults, used on top of the base stack:
+#   docker compose -f stack/docker-compose.yml -f stack/faults/docker-compose.faults.yml up -d
+# 1. split tail sampler: a second Collector with no trace-ID-aware routing
+#    (python tools/live_load.py I --split  sends alternate spans of each trace to the two Collectors)
+# 2. dropped exemplars: Prometheus restarted WITHOUT exemplar storage
+# 3. Collector outage: stack\faults\collector_outage.ps1 90   (or collector_outage.sh 90)
+services:
+  otel-collector-b:
+    image: otel/opentelemetry-collector-contrib:0.111.0
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes: ["./otel-collector.yaml:/etc/otelcol/config.yaml:ro"]
+    ports: ["14317:4317", "14318:4318"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    depends_on: [tempo, loki, prometheus]
+    mem_limit: 384m
+  prometheus:
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=30d
+      - --web.enable-remote-write-receiver

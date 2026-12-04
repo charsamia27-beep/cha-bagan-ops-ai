@@ -21,6 +21,13 @@ CREATE TABLE IF NOT EXISTS idempotency (key TEXT PRIMARY KEY, incident_id TEXT, 
                                         result TEXT, created_at REAL);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS counters (name TEXT PRIMARY KEY, value INTEGER);
+CREATE TABLE IF NOT EXISTS docs (kind TEXT, key TEXT, json TEXT, updated_at REAL, PRIMARY KEY (kind, key));
+CREATE TABLE IF NOT EXISTS outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT UNIQUE, kind TEXT, payload TEXT,
+                                   status TEXT, claimed_by TEXT, claimed_at REAL, attempts INTEGER DEFAULT 0,
+                                   created_at REAL, done_at REAL, result TEXT);
+CREATE TABLE IF NOT EXISTS meta_spans (seq INTEGER PRIMARY KEY AUTOINCREMENT, trace_id TEXT, name TEXT, kind TEXT,
+                                       start REAL, ms REAL, ok INTEGER, attrs TEXT);
+CREATE TABLE IF NOT EXISTS meta_logs (seq INTEGER PRIMARY KEY AUTOINCREMENT, at REAL, level TEXT, msg TEXT, attrs TEXT);
 """
 
 
@@ -121,5 +128,93 @@ class SqliteStore(AuditStorePort):
 
     def reset_all(self):
         with self._lock, self._conn() as c:
-            for t in ("fixtures", "incidents", "events", "idempotency", "settings", "counters"):
+            for t in ("fixtures", "incidents", "events", "idempotency", "settings", "counters",
+                      "docs", "outbox", "meta_spans", "meta_logs"):
                 c.execute(f"DELETE FROM {t}")
+
+    # ---------------------------------------------------------------- Part II
+    def next_id(self, name, prefix):
+        with self._lock, self._conn() as c:
+            c.execute("INSERT OR IGNORE INTO counters VALUES (?, 0)", (name,))
+            c.execute("UPDATE counters SET value = value + 1 WHERE name=?", (name,))
+            n = c.execute("SELECT value FROM counters WHERE name=?", (name,)).fetchone()[0]
+        return f"{prefix}-{n:03d}"
+
+    def put_doc(self, kind, key, doc):
+        with self._lock, self._conn() as c:
+            c.execute("INSERT OR REPLACE INTO docs VALUES (?,?,?,?)", (kind, key, json.dumps(doc, default=str), time.time()))
+
+    def get_doc(self, kind, key):
+        with self._conn() as c:
+            row = c.execute("SELECT json FROM docs WHERE kind=? AND key=?", (kind, key)).fetchone()
+        return json.loads(row[0]) if row else None
+
+    def list_docs(self, kind):
+        with self._conn() as c:
+            rows = c.execute("SELECT json FROM docs WHERE kind=? ORDER BY updated_at DESC", (kind,)).fetchall()
+        return [json.loads(r[0]) for r in rows]
+
+    # transactional outbox (R17): API instances enqueue, the worker claims with a lease
+    def outbox_put(self, key, kind, payload):
+        """Idempotent: the same key is enqueued once, whichever API instance sends it."""
+        with self._lock, self._conn() as c:
+            cur = c.execute("INSERT OR IGNORE INTO outbox (key, kind, payload, status, created_at) VALUES (?,?,?,?,?)",
+                            (key, kind, json.dumps(payload, default=str), "pending", time.time()))
+            return cur.rowcount == 1
+
+    def outbox_claim(self, worker, lease_s=30):
+        now = time.time()
+        c = sqlite3.connect(self.path, timeout=10, isolation_level=None)
+        try:
+            c.execute("BEGIN IMMEDIATE")           # one writer at a time across processes
+            row = c.execute("SELECT id, key, kind, payload, attempts FROM outbox WHERE status='pending' "
+                            "OR (status='claimed' AND claimed_at < ?) ORDER BY id LIMIT 1", (now - lease_s,)).fetchone()
+            if not row:
+                c.execute("COMMIT")
+                return None
+            c.execute("UPDATE outbox SET status='claimed', claimed_by=?, claimed_at=?, attempts=attempts+1 WHERE id=?",
+                      (worker, now, row[0]))
+            c.execute("COMMIT")
+        finally:
+            c.close()
+        return {"id": row[0], "key": row[1], "kind": row[2], "payload": json.loads(row[3]), "attempts": row[4] + 1}
+
+    def outbox_done(self, job_id, result, status="done"):
+        with self._lock, self._conn() as c:
+            c.execute("UPDATE outbox SET status=?, done_at=?, result=? WHERE id=?",
+                      (status, time.time(), json.dumps(result, default=str), job_id))
+
+    def outbox_list(self, limit=50):
+        with self._conn() as c:
+            rows = c.execute("SELECT id, key, kind, status, claimed_by, attempts, created_at, done_at FROM outbox "
+                             "ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+        return [dict(zip(("id", "key", "kind", "status", "claimed_by", "attempts", "created_at", "done_at"), r)) for r in rows]
+
+    def outbox_oldest_pending_age(self):
+        with self._conn() as c:
+            row = c.execute("SELECT MIN(created_at) FROM outbox WHERE status IN ('pending','claimed')").fetchone()
+        return (time.time() - row[0]) if row and row[0] else 0.0
+
+    # own telemetry (R13)
+    def meta_span(self, trace_id, name, kind, start, ms, ok, attrs):
+        with self._lock, self._conn() as c:
+            c.execute("INSERT INTO meta_spans (trace_id, name, kind, start, ms, ok, attrs) VALUES (?,?,?,?,?,?,?)",
+                      (trace_id, name, kind, start, ms, 1 if ok else 0, json.dumps(attrs or {}, default=str)))
+
+    def meta_spans(self, limit=500, trace_id=None):
+        with self._conn() as c:
+            q = "SELECT trace_id, name, kind, start, ms, ok, attrs FROM meta_spans"
+            rows = (c.execute(q + " WHERE trace_id=? ORDER BY seq", (trace_id,)) if trace_id else
+                    c.execute(q + " ORDER BY seq DESC LIMIT ?", (limit,))).fetchall()
+        return [{"trace_id": r[0], "name": r[1], "kind": r[2], "start": r[3], "ms": r[4], "ok": bool(r[5]),
+                 "attrs": json.loads(r[6])} for r in rows]
+
+    def meta_log(self, level, msg, attrs=None):
+        with self._lock, self._conn() as c:
+            c.execute("INSERT INTO meta_logs (at, level, msg, attrs) VALUES (?,?,?,?)",
+                      (time.time(), level, msg, json.dumps(attrs or {}, default=str)))
+
+    def meta_logs(self, limit=100):
+        with self._conn() as c:
+            rows = c.execute("SELECT at, level, msg, attrs FROM meta_logs ORDER BY seq DESC LIMIT ?", (limit,)).fetchall()
+        return [{"at": r[0], "level": r[1], "msg": r[2], "attrs": json.loads(r[3])} for r in rows]

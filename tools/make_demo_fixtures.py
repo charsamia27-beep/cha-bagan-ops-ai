@@ -227,7 +227,7 @@ def make(seed):
              "attributes": {"peer.service": "ledger-service", "response_flags": "URX"}},
             {"id": "D-S2", "trace_id": "t-d1", "span_id": "s2", "parent_span_id": "s1", "service": "payments-api",
              "span_kind": "CLIENT", "status_code": 503, "attributes": {"peer.service": "ledger-service"}}],
-        "config_revisions": [rev("CFG-040", "VirtualService", "ledger-service", "spec.http[0].retries.attempts",
+        "config_revisions": [rev("CFG-040", "VirtualService", "payments-to-ledger", "spec.http[0].retries.attempts",
                                  "0", "2", "be5eec4", "ci-bot@kolapata.example", "2026-12-03T00:30:00+06:00",
                                  "enable retries on 5xx for ledger route", path="virtualservices/payments-to-ledger.yaml")],
     }

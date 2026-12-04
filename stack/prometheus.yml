@@ -1,0 +1,10 @@
+global:
+  scrape_interval: 15s
+storage:
+  tsdb:
+    # the replayed scenarios are hours-to-days old: accept them through remote write
+    out_of_order_time_window: 30d
+scrape_configs:
+  - job_name: prometheus
+    static_configs: [{ targets: ["localhost:9090"] }]
+  # the platform's own /metrics arrives through the Collector's prometheus receiver (observe the observer)

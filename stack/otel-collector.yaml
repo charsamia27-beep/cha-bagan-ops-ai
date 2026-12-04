@@ -1,0 +1,69 @@
+# R7: every signal goes through this real OpenTelemetry Collector.
+#   metrics : otlp (the replayed 72 h counters) + prometheus receiver (the platform's own /metrics, with exemplars)
+#             -> Prometheus via remote write (out-of-order window lets the historical points in)
+#   traces  : otlp -> transform (semconv ACL) -> tail_sampling (keep every error trace and every slow trace) -> Tempo
+#   logs    : otlp -> Loki (native OTLP endpoint)
+extensions:
+  health_check: { endpoint: 0.0.0.0:13133 }
+
+receivers:
+  otlp:
+    protocols:
+      grpc: { endpoint: 0.0.0.0:4317 }
+      http: { endpoint: 0.0.0.0:4318 }
+  prometheus:
+    config:
+      scrape_configs:
+        - job_name: cha-bagan-ops
+          scrape_interval: 15s
+          metrics_path: /metrics
+          static_configs:
+            - targets: ["host.docker.internal:8001", "host.docker.internal:8002", "host.docker.internal:8080"]
+
+processors:
+  memory_limiter: { check_interval: 1s, limit_mib: 400, spike_limit_mib: 100 }
+  batch: {}
+  resource:
+    attributes:
+      - { key: deployment.environment, value: cha-bagan-ops-local, action: upsert }
+  # Anti-Corruption Layer in the pipeline: legacy Envoy names -> stable semantic conventions
+  transform:
+    trace_statements:
+      - context: span
+        statements:
+          - set(attributes["http.response.status_code"], attributes["http.status_code"]) where attributes["http.response.status_code"] == nil and attributes["http.status_code"] != nil
+  tail_sampling:
+    decision_wait: 10s
+    policies:
+      - { name: keep-errors, type: status_code, status_code: { status_codes: [ERROR] } }
+      - { name: keep-slow, type: latency, latency: { threshold_ms: 300 } }
+      - { name: sample-rest, type: probabilistic, probabilistic: { sampling_percentage: 10 } }
+
+exporters:
+  otlp/tempo:
+    endpoint: tempo:4317
+    tls: { insecure: true }
+  otlphttp/loki:
+    endpoint: http://loki:3100/otlp
+  prometheusremotewrite:
+    endpoint: http://prometheus:9090/api/v1/write
+    add_metric_suffixes: false
+    resource_to_telemetry_conversion: { enabled: false }
+    target_info: { enabled: false }
+  debug: { verbosity: basic }
+
+service:
+  extensions: [health_check]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, resource, transform, tail_sampling, batch]
+      exporters: [otlp/tempo]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, resource, batch]
+      exporters: [otlphttp/loki]
+    metrics:
+      receivers: [otlp, prometheus]
+      processors: [memory_limiter, resource, batch]
+      exporters: [prometheusremotewrite]

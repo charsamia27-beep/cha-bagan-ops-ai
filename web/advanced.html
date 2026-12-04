@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CHA-BAGAN OPS AI - Part II agent</title>
+<style>
+  :root { --bg:#0f1512; --panel:#17201b; --line:#2a372f; --text:#e6efe9; --dim:#93a59a;
+          --green:#3fb27f; --amber:#e0a43a; --red:#e0574f; --blue:#5aa2e0; --violet:#a98be0; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; flex-wrap:wrap; gap:10px; align-items:center; padding:10px 16px; border-bottom:1px solid var(--line); background:#121a16; position:sticky; top:0; z-index:5; }
+  header h1 { font-size:16px; margin:0 10px 0 0; } header h1 small { color:var(--dim); font-weight:400; }
+  a { color:var(--green); }
+  label { color:var(--dim); font-size:12px; }
+  select, input, button, textarea { font:inherit; color:var(--text); background:#0c110e; border:1px solid var(--line); border-radius:6px; padding:5px 8px; }
+  button { cursor:pointer; background:#1f2b24; } button:hover { border-color:var(--green); }
+  button.primary { background:var(--green); color:#04140b; border-color:var(--green); font-weight:600; }
+  button.warn { background:#3a2a12; border-color:var(--amber); } button.danger { background:#3a1614; border-color:var(--red); }
+  nav.tabs { display:flex; gap:4px; padding:8px 16px 0; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  nav.tabs button { border-bottom:none; border-radius:8px 8px 0 0; } nav.tabs button.on { background:var(--panel); border-color:var(--green); }
+  main { display:grid; grid-template-columns:290px 1fr; min-height:calc(100vh - 100px); }
+  aside { border-right:1px solid var(--line); padding:12px; overflow:auto; }
+  section { padding:14px 16px; overflow:auto; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin-bottom:12px; }
+  .card h2 { font-size:12px; text-transform:uppercase; letter-spacing:.6px; color:var(--dim); margin:0 0 8px; }
+  .tag { display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; font-weight:600; border:1px solid var(--line); margin-right:4px; }
+  .ok { color:var(--green); border-color:var(--green); } .bad { color:var(--red); border-color:var(--red); } .amb { color:var(--amber); border-color:var(--amber); } .blu { color:var(--blue); border-color:var(--blue); }
+  table { width:100%; border-collapse:collapse; font-size:13px; } th, td { text-align:left; padding:4px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--dim); font-weight:500; }
+  .sc { display:block; width:100%; text-align:left; margin-bottom:4px; } .sc small { color:var(--dim); }
+  .inc { padding:6px 8px; border:1px solid var(--line); border-radius:8px; margin-bottom:6px; cursor:pointer; } .inc:hover { border-color:var(--green); }
+  pre { white-space:pre-wrap; background:#0c110e; border:1px solid var(--line); border-radius:8px; padding:8px; font-size:12px; max-height:420px; overflow:auto; }
+  .dim { color:var(--dim); } .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:6px 0; }
+  .step { border-left:3px solid var(--line); padding:4px 10px; margin:6px 0; } .step.rej { border-color:var(--red); } .step.pass { border-color:var(--green); }
+  #toast { position:fixed; bottom:14px; right:14px; background:#222; border:1px solid var(--line); padding:8px 12px; border-radius:8px; display:none; max-width:460px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🍃 CHA-BAGAN OPS AI <small>Part II · agentic incident commander (R7-R17)</small></h1>
+  <a href="/">← Part I</a>
+  <div class="row"><label>Actor</label><input id="actor" value="rafi" size="8">
+    <label>Role</label><select id="role"><option>sre</option><option>platform</option><option>service_owner</option></select></div>
+  <div class="row"><label>Autonomy</label><select id="level"><option>L0</option><option>L1</option><option>L2</option><option>L3</option></select>
+    <button onclick="setLevel()">Set level</button>
+    <button id="kill" class="danger" onclick="kill()">Kill switch</button>
+    <span id="ctl" class="dim"></span></div>
+</header>
+<nav class="tabs">
+  <button data-t="incident" class="on">Incident</button><button data-t="trajectory">Agent trajectory</button>
+  <button data-t="platform">Platform (14B)</button><button data-t="learn">Calibration · PIR</button><button data-t="query">Query console</button>
+</nav>
+<main>
+  <aside>
+    <div class="card"><h2>Advanced scenarios</h2><div id="scen" class="dim">loading…</div>
+      <button class="warn sc" onclick="faults()">R · replay faulty model outputs</button></div>
+    <div class="card"><h2>Incidents</h2><div id="incs"></div></div>
+  </aside>
+  <section id="view"><div class="card dim">Pick a scenario on the left. The agent runs observe → correlate → attribute → decide, then holds each step for the gate.</div></section>
+</main>
+<div id="toast"></div>
+<script>
+let cur = null, tab = "incident", trIdx = 0, trSteps = [];
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const who = () => ({actor: $("#actor").value, role: $("#role").value});
+function toast(m, bad) { const t = $("#toast"); t.textContent = m; t.style.borderColor = bad ? "var(--red)" : "var(--green)"; t.style.display = "block"; setTimeout(() => t.style.display = "none", 4200); }
+async function api(path, body, method) {
+  const r = await fetch(path, {method: method || (body ? "POST" : "GET"), headers: {"Content-Type": "application/json"}, body: body ? JSON.stringify(body) : undefined});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { toast((j.error || r.status) + ": " + (j.message || "") + " " + (j.detail || ""), true); throw j; }
+  return j;
+}
+document.querySelectorAll("nav.tabs button").forEach(b => b.onclick = () => { document.querySelectorAll("nav.tabs button").forEach(x => x.classList.remove("on")); b.classList.add("on"); tab = b.dataset.t; render(); });
+
+async function loadSide() {
+  const sc = await api("/api/advanced/scenarios");
+  $("#scen").innerHTML = sc.map(s => `<button class="sc" onclick="runScn('${s.id}')"><b>${esc(s.id)}</b> <small>${esc(s.title || "")}</small></button>`).join("");
+  await refreshIncs(); await refreshCtl();
+}
+async function refreshIncs() {
+  const l = await api("/api/advanced/incidents");
+  $("#incs").innerHTML = l.map(i => `<div class="inc" onclick="openInc('${i.id}')"><b>${i.id}</b> ${esc(i.scenario)} <span class="tag ${cls(i.status)}">${esc(i.status)}</span><br><small class="dim">${esc(i.title)}</small></div>`).join("") || '<span class="dim">none yet</span>';
+}
+async function refreshCtl() {
+  const c = await api("/api/agent/control");
+  $("#level").value = c.autonomy; $("#ctl").innerHTML = `agent autonomy <b>${c.autonomy}</b> · kill switch <b class="${c.kill_switch ? "bad" : "ok"}">${c.kill_switch ? "ON (L0)" : "off"}</b>`;
+  $("#kill").textContent = c.kill_switch ? "Kill switch OFF" : "Kill switch ON"; $("#kill").dataset.on = c.kill_switch ? "1" : "";
+}
+function cls(s) { return /RESOLVED|CLOSED/.test(s) ? "ok" : /FAILED|ESCALATED|OBSERVE/.test(s) ? "bad" : /HOLD|AWAIT|QUEUED/.test(s) ? "amb" : "blu"; }
+async function runScn(id) { const d = await api(`/api/advanced/scenarios/${id}/run`, who()); cur = d; toast(`${d.id}: ${d.status}`); await refreshIncs(); render(); }
+async function openInc(id) { cur = await api(`/api/advanced/incidents/${id}`); render(); }
+async function faults() { const d = await api("/api/agent/fault-replay", who()); cur = d; await refreshIncs(); render(); }
+async function setLevel() { const r = await api("/api/agent/autonomy", {...who(), level: $("#level").value}); toast(`autonomy ${r.autonomy}; released: ${r.released.join(", ") || "none"}`); await refreshCtl(); if (cur) openInc(cur.id); }
+async function kill() { await api("/api/agent/kill-switch", {...who(), on: !$("#kill").dataset.on}); await refreshCtl(); await refreshIncs(); if (cur) openInc(cur.id); }
+async function approve(step, edit) {
+  let body = {...who(), step, rationale: prompt("Rationale for approving " + step + " (recorded):", "evidence matches the mechanism") || ""};
+  if (edit) { const st = cur.decide.plan.find(p => p.id === step); const v = prompt("New to_value for " + (st.fields || []).map(f => f.field).join(", "), (st.fields || [])[0]?.to_value); if (v === null) return; body.edited_fields = st.fields.map(f => ({...f, to_value: v})); body.note = "edited by operator at approval"; }
+  const r = await api(`/api/advanced/incidents/${cur.id}/approve`, body);
+  cur = r.incident || cur; toast(r.queued ? `queued in the outbox (${r.key}) - the worker runs it` : `${cur.id}: ${cur.status}`);
+  if (r.queued) setTimeout(() => openInc(cur.id), 1500);
+  await refreshIncs(); render();
+}
+async function reject(step) {
+  const why = prompt("Why reject " + step + "? (recorded as a correction)"); if (why === null) return;
+  const r = await api(`/api/advanced/incidents/${cur.id}/approve`, {...who(), step, decision: "reject", rationale: why});
+  cur = r.incident; toast(`${step} rejected`); await refreshIncs(); render();
+}
+async function closeInc() {
+  const why = prompt("Rationale for closing " + cur.id + ":"); if (!why) return;
+  cur = await api(`/api/advanced/incidents/${cur.id}/close`, {...who(), rationale: why}); toast("closed"); await refreshIncs(); render();
+}
+async function rebuild() { const r = await api(`/api/advanced/incidents/${cur.id}/rebuild`); toast(`rebuilt from events: ${r.rebuilt_status} vs snapshot ${r.snapshot_status} -> ${r.match ? "MATCH" : "DIFFERENT"} (${r.trajectory_steps} trajectory steps)`, !r.match); }
+async function act(path, msg) { const r = await api(`/api/advanced/incidents/${cur.id}/${path}`, who()); cur = r.incident || r; toast(msg || cur.status); await refreshIncs(); render(); }
+async function review(v) { let b = {...who(), verdict: v}; if (v === "correct") { b.object = prompt("Correct object (Kind/name)"); b.field = prompt("Correct field"); b.note = prompt("Note"); } cur = await api(`/api/advanced/incidents/${cur.id}/review`, b); toast("review saved"); render(); }
+
+function render() {
+  if (tab === "platform") return renderPlatform();
+  if (tab === "query") return renderQuery();
+  if (!cur) return;
+  if (tab === "trajectory") return renderTrajectory();
+  if (tab === "learn") return renderLearn();
+  renderIncident();
+}
+
+function renderIncident() {
+  const d = cur, a = d.attribute || {}, o = d.observe || {}, c = d.correlate || {};
+  let h = `<div class="card"><h2>${d.id} · scenario ${esc(d.scenario)}</h2><b>${esc(d.title)}</b> <span class="tag ${cls(d.status)}">${d.status}</span> <span class="tag">${esc(d.severity || "")}</span>
+    <div class="dim">stop: ${esc((d.stop_reason || []).join(" - "))} · autonomy ${esc(d.autonomy_effective || "")}</div>
+    <div class="row"><button onclick="act('takeover','human took over')">Human takeover</button><button onclick="act('release-hold','hold released, re-verified')">Release hold + verify</button>
+    <button onclick="act('reconcile','controller reconcile simulated')">Simulate controller reconcile</button>
+    <button onclick="rebuild()">Rebuild from events</button><button class="warn" onclick="closeInc()">Close incident</button></div>
+    ${d.question ? `<p class="amb"><b>NEEDS_REVIEW - question for the operator:</b> ${esc(d.question)}</p>` : ""}
+    ${d.sources ? `<div class="dim">data sources: ${Object.entries(d.sources).map(([k, v]) => `<span class="tag ${/live/.test(v) ? "ok" : /failover/.test(v) ? "amb" : ""}">${k}: ${esc(v)}</span>`).join("")}</div>` : ""}
+    ${d.pipeline_check ? `<div class="${d.pipeline_check.fault ? "bad" : "dim"}">pipeline accounting: error traces sent ${d.pipeline_check.error_traces_sent}, complete ${d.pipeline_check.complete}, partial ${d.pipeline_check.partial}, missing ${d.pipeline_check.missing} · spans ${d.pipeline_check.spans_received}/${d.pipeline_check.spans_sent} ${d.pipeline_check.fault ? "· " + esc(d.pipeline_check.fault) : ""}</div>` : ""}
+    ${(d.status_history || []).length ? `<details><summary class="dim">status history (${d.status_history.length})</summary>${d.status_history.map(h => `<div class="dim">${new Date(h.at * 1000).toLocaleTimeString()} ${h.from} → <b>${h.to}</b> by ${esc(h.by)}: ${esc(h.why)}</div>`).join("")}</details>` : ""}</div>`;
+  if (d.fault_replay) {
+    h += `<div class="card"><h2>Scenario R · every output rejected by the named guardrail</h2><table><tr><th>output</th><th>fault</th><th>expected</th><th>rejected by</th><th>reason</th></tr>` +
+      d.fault_replay.rows.map(r => `<tr><td>${r.id}</td><td>${r.fault}</td><td>${r.expected_guardrail}</td><td class="${r.match ? "ok" : "bad"}">${r.rejected_by} ${r.match ? "✓" : "✗"}</td><td class="dim">${esc(r.reason)}</td></tr>`).join("") +
+      `</table><p>${esc(d.escalated || "")}</p><p class="dim">Platform acted on: none. Open the trajectory tab to replay each step.</p></div>`;
+    $("#view").innerHTML = h; return;
+  }
+  if (o.slos) {
+    h += `<div class="card"><h2>Observe (R8) · SLIs from 72h counters</h2><table><tr><th>SLO</th><th>objective</th><th>fired tiers</th><th>tier burns (long / short)</th><th>occurrences SLI</th><th>timeslices SLI</th></tr>` +
+      Object.entries(o.slos).map(([k, v]) => `<tr><td>${k}</td><td>${v.objective}</td><td class="${v.fired_tiers.length ? "bad" : "ok"}">${v.fired_tiers.join(",") || "none"}</td><td class="dim">${v.tiers.map(t => `T${t.tier} ${t.long_burn?.toFixed?.(1)}/${t.short_burn?.toFixed?.(1)}${t.low_traffic_guard ? " (low-traffic guard)" : ""}`).join(" · ")}</td><td>${v.occurrences.sli.toFixed(4)}</td><td>${v.timeslices.sli?.toFixed?.(4) ?? ""}</td></tr>`).join("") +
+      `</table><div class="dim">onset ${esc(o.onset_bst)} · counter resets ${o.counter_resets?.length || 0} · no-data alerts ${o.no_data_alerts?.length || 0} ${o.queueing_before_503 ? "· " + esc(o.queueing_before_503.note) + " (" + o.queueing_before_503.lead_minutes + " min lead)" : ""}</div></div>`;
+  }
+  if (c.mechanisms) {
+    h += `<div class="card"><h2>Correlate (R9)</h2>mechanisms: ${Object.entries(c.mechanisms).map(([k, v]) => `<span class="tag">${k}: ${v}</span>`).join("") || "none"}
+      ${c.alert_storm ? `<p><b>Alert storm:</b> ${c.alert_storm.alerts} alerts from ${c.alert_storm.services.length} services within ${c.alert_storm.within_seconds}s → <b>${c.alert_storm.grouped_into}</b></p>` : ""}
+      ${c.slow_routes?.length ? `<p>slow routes: ${c.slow_routes.map(r => `${esc(r.route)} (${r.slow}/${r.spans}, max ${r.max_ms} ms)`).join(", ")}</p>` : ""}
+      ${(c.join?.pipeline_faults || []).map(f => `<p class="amb"><b>Pipeline fault noticed: ${esc(f.fault)}</b> - ${esc(f.detail)} <span class="dim">${esc((f.evidence || f.traces || []).join(", "))}</span></p>`).join("")}
+      <div class="dim">joins: trace_id ${c.join?.joins?.trace_id ?? 0} · x-request-id ${c.join?.joins?.x_request_id ?? 0} ${c.join?.joins?.note ? "(" + esc(c.join.joins.note) + ")" : ""} · orphan CLIENT spans ${(c.join?.orphan_client_spans || []).length}</div>
+      <div class="dim">${esc(c.reason)} · gaps: ${esc((c.join?.gaps || []).map(g => g.join + ": " + g.reason).join("; "))}</div></div>`;
+  }
+  if (a.status) {
+    h += `<div class="card"><h2>Attribute (R10) · ${esc(a.status)} · ${esc(a.mechanism_text)}</h2>`;
+    if (a.calibrated_statement) h += `<p class="amb">${esc(a.calibrated_statement)}</p>`;
+    if (a.dependency) h += `<p><b>Outside the mesh:</b> ${esc(a.dependency.name)} <span class="dim">${esc(a.dependency.detail)}</span></p><p class="dim">${esc(a.mesh_exonerated || "")}</p>`;
+    h += `<table><tr><th>#</th><th>change</th><th>object / field</th><th>value</th><th>who</th><th>why</th></tr>` + (a.candidates || []).map((x, i) =>
+      `<tr><td>${i + 1}</td><td>${esc(x.source)} ${esc(x.sha || x.change)}<br><small class="dim">${esc(x.at)}</small></td><td>${esc(x.object)}<br><small>${esc(x.field)}</small></td><td>${esc(x.previous)} → <b>${esc(x.current)}</b></td><td>${esc(x.author?.id)} <small class="dim">(${esc(x.author?.kind)})</small>${x.emergency ? ' <span class="tag amb">emergency</span>' : ""}</td><td>${esc(x.why)}${x.discriminator ? `<br><small class="blu">discriminator: ${esc(x.discriminator)}</small>` : ""}${x.changed_by_correction ? '<br><small class="amb">boosted by an operator correction</small>' : ""}</td></tr>`).join("") + `</table>`;
+    if (a.ruled_out?.length) h += `<details><summary>Ruled out (${a.ruled_out.length}) · sources searched: ${esc(JSON.stringify(a.sources_searched))}</summary><table>${a.ruled_out.map(r => `<tr><td>${esc(r.change)}</td><td>${esc(r.object || "")} ${esc(r.field || "")}</td><td class="dim">${esc(r.reason)}</td></tr>`).join("")}</table></details>`;
+    if (a.injection_flags?.length) h += `<p class="bad">Prompt injection flagged (treated as data): ${a.injection_flags.map(f => esc(f.source)).join(", ")}</p>`;
+    if (a.notes?.length) h += `<ul class="dim">${a.notes.map(n => `<li>${esc(n)}</li>`).join("")}</ul>`;
+    if (a.missing?.length) h += `<p class="dim">Missing: ${esc(a.missing.join("; "))}</p>`;
+    if (a.evidence?.length) h += `<details><summary>Evidence (${a.evidence.length}) - each link re-runs its query on the configured backend</summary><table>${a.evidence.map(e => `<tr><td>${esc(e.kind)}</td><td>${esc(e.id)}</td><td class="dim">${esc(e.summary || "")}</td><td>${e.link ? `<a href="${e.link}" target="_blank">query</a>` : ""} ${e.backend_link ? `<a href="${e.backend_link}" target="_blank">Prometheus</a>` : ""}</td></tr>`).join("")}</table></details>`;
+    h += `</div>`;
+  }
+  if (d.proposal) h += `<div class="card"><h2>Model proposal (guardrailed)</h2>${d.proposal.accepted ? '<span class="tag ok">accepted</span>' : `<span class="tag bad">rejected by ${d.proposal.rejected_by}</span>`} ${d.proposal.disagrees_with_rules ? '<span class="tag amb">disagrees with the rules plan - rules plan stays authoritative</span>' : ""}
+    ${d.proposal.decisions.map(g => `<div class="step ${g.verdict === "pass" ? "pass" : "rej"}"><b>${g.layer}</b> ${g.verdict} - ${esc(g.reason)}</div>`).join("")}</div>`;
+  if (d.decide) {
+    h += `<div class="card"><h2>Decide · plan (each step gated)</h2><div class="dim">${esc(d.decide.severity_reason)} · blast radius ${esc(JSON.stringify(d.decide.blast_radius))}</div>` +
+      d.decide.plan.map(p => { const ap = (d.approvals || []).find(x => x.step === p.id) || {}; const sg = (d.sagas || {})[p.id];
+        return `<div class="step"><b>${p.id} · ${p.kind}</b> <span class="tag">${p.ladder_level}</span> <span class="tag ${cls((ap.status || "").toUpperCase())}">${ap.status || (sg ? sg.status : "")}</span> → ${esc(p.target)}${p.edited_by ? ` <span class="tag amb">edited by ${esc(p.edited_by)}</span>` : ""}
+        <div>${esc(p.summary)}</div>${ap.reason ? `<div class="dim">gate: ${esc(ap.reason)}</div>` : ""}
+        ${ap.status === "pending" ? `<div class="row"><button class="primary" onclick="approve('${p.id}')">Approve</button>${p.fields ? `<button onclick="approve('${p.id}',true)">Edit + approve</button>` : ""}<button class="danger" onclick="reject('${p.id}')">Reject</button></div>` : ""}
+        ${ap.rationale ? `<div class="dim">rationale (${esc(ap.approved_by || ap.rejected_by || "")}): ${esc(ap.rationale)}</div>` : ""}
+        ${sg ? `<div class="dim">saga ${sg.status}: ${sg.steps.map(s => `${s.name}:${s.status}`).join(" → ")}</div>` : ""}</div>`; }).join("") + `</div>`;
+  }
+  if (d.verify) h += `<div class="card"><h2>Verify (R12)</h2><span class="tag ${d.verify.verdict === "resolved" ? "ok" : "amb"}">${esc(d.verify.verdict)}</span> cause removed: <b>${d.verify.cause_removed}</b> · symptom resolved: <b>${d.verify.symptom_resolved}</b><ul class="dim">${d.verify.detail.map(x => `<li>${esc(x)}</li>`).join("")}</ul><div class="dim">${esc(JSON.stringify(d.verify.labels || {}))}</div></div>`;
+  if (d.self_heal_reverts?.length) h += `<div class="card"><h2 class="bad">Self-heal reverted a platform action (META-3)</h2>${d.self_heal_reverts.map(r => `<p>${esc(r.note)}</p>`).join("")}</div>`;
+  $("#view").innerHTML = h;
+}
+
+async function renderTrajectory() {
+  const t = await api(`/api/advanced/incidents/${cur.id}/trajectory`); trSteps = t.steps; trIdx = Math.min(trIdx, Math.max(0, trSteps.length - 1));
+  const s = trSteps[trIdx] || {};
+  $("#view").innerHTML = `<div class="card"><h2>${cur.id} · trajectory replay · ${t.count} steps · ${t.tokens} tokens · ${t.ms} ms</h2>
+    <div class="row"><button onclick="trIdx=Math.max(0,trIdx-1);renderTrajectory()">◀ prev</button><b>step ${s.n ?? "-"} / ${t.count}</b><button onclick="trIdx=Math.min(trSteps.length-1,trIdx+1);renderTrajectory()">next ▶</button></div>
+    <table><tr><th>tool</th><td><b>${esc(s.tool)}</b></td></tr><tr><th>reasoning</th><td>${esc(s.reasoning)}</td></tr><tr><th>arguments</th><td><pre>${esc(JSON.stringify(s.args, null, 1))}</pre></td></tr>
+    <tr><th>result</th><td>${esc(s.result_summary)}</td></tr><tr><th>guardrails</th><td>${(s.guardrails || []).map(g => `<div class="step ${g.verdict === "pass" ? "pass" : "rej"}"><b>${g.layer}</b> ${g.verdict}: ${esc(g.reason)}</div>`).join("")}</td></tr>
+    <tr><th>input digest</th><td>${esc(s.input_digest)}</td></tr><tr><th>duration / tokens</th><td>${s.ms} ms · ${s.tokens}</td></tr></table></div>
+    <div class="card"><h2>All steps</h2><table>${trSteps.map((x, i) => `<tr onclick="trIdx=${i};renderTrajectory()" style="cursor:pointer"><td>${x.n}</td><td><b>${esc(x.tool)}</b></td><td class="dim">${esc(x.result_summary)}</td><td>${(x.guardrails || []).some(g => g.verdict !== "pass") ? '<span class="bad">rejected</span>' : '<span class="ok">pass</span>'}</td></tr>`).join("")}</table></div>`;
+}
+
+async function renderPlatform() {
+  const [p, pipe, notes] = await Promise.all([api("/api/platform"), api("/api/pipeline"), api("/api/notifications")]);
+  $("#view").innerHTML = `<div class="card"><h2>Section 14B alerts · instance ${esc(p.instance)} · mode ${p.execution_mode}</h2>${p.alerts.map(a => `<div class="step ${a.firing ? "rej" : "pass"}"><b>${a.id}</b> ${esc(a.name)} <span class="tag ${a.firing ? "bad" : "ok"}">${a.firing ? "FIRING" : "ok"}</span><div class="dim">${a.evidence.map(esc).join(" · ")}</div><div class="dim">history: ${a.history.map(h => h.event + " " + new Date(h.at * 1000).toLocaleTimeString()).join(", ") || "-"}</div></div>`).join("")}</div>
+  <div class="card"><h2>Own SLO</h2>${esc(p.own_slo.definition)}: SLI <b>${p.own_slo.sli}</b> (objective ${p.own_slo.objective}, ${p.own_slo.good}/${p.own_slo.total}) · burn ${p.own_slo.burn}x
+    <p>${p.degraded.degraded ? `<span class="tag amb">DEGRADED</span> ${p.degraded.reasons.map(esc).join("; ")}` : '<span class="tag ok">not degraded</span>'}</p>
+    <p class="dim">Workers: ${p.workers.map(w => `${esc(w.worker)} (${Math.round(Date.now() / 1000 - w.at)}s ago)`).join(", ") || "none"} · oldest queued job ${p.queue_age_s}s · <a href="/metrics" target="_blank">/metrics</a></p></div>
+  <div class="card"><h2>Telemetry pipeline (R7)</h2>
+    ${pipe.telemetry ? `<div>ports: ${Object.entries(pipe.telemetry.mode).map(([k, v]) => `<span class="tag ${v === "live" ? "ok" : ""}">${k}: ${v}</span>`).join("")}</div>
+    <div class="dim">breakers: ${Object.entries(pipe.telemetry.breakers).map(([k, b]) => `${k} ${b.state}${b.last_error ? " (" + esc(b.last_error) + ")" : ""}`).join(" · ")}</div>` : ""}
+    ${pipe.collector_up !== undefined ? `<div>Collector: <b class="${pipe.collector_up ? "ok" : "bad"}">${pipe.collector_up ? "up" : "DOWN"}</b></div>` : ""}
+    ${pipe.exemplar_gap ? `<p class="amb">${esc(pipe.exemplar_gap)}</p>` : pipe.exemplars ? `<div class="dim">exemplars in the backend: ${esc(JSON.stringify(pipe.exemplars))}</div>` : ""}
+    <div class="dim">own OTLP export: ${esc(JSON.stringify(pipe.exporter))}</div></div>
+  <div class="card"><h2>Notifications (Notification port)</h2><table>${notes.slice(0, 15).map(n => `<tr><td>${new Date(n.at * 1000).toLocaleTimeString()}</td><td>${esc(n.incident)}</td><td>${esc(n.to)}</td><td class="dim">${esc(n.subject)}: ${esc(String(n.body).slice(0, 120))}</td></tr>`).join("") || '<tr><td class="dim">none</td></tr>'}</table></div>
+  <div class="card"><h2>Outbox</h2><table><tr><th>key</th><th>status</th><th>worker</th><th>attempts</th></tr>${p.outbox.map(o => `<tr><td>${esc(o.key)}</td><td>${o.status}</td><td>${esc(o.claimed_by || "")}</td><td>${o.attempts}</td></tr>`).join("")}</table></div>
+  <div class="card"><h2>Recent spans (own telemetry)</h2><table>${p.recent_spans.slice(0, 25).map(s => `<tr><td>${esc(s.kind)}</td><td>${esc(s.name)}</td><td>${s.ms.toFixed(1)} ms</td><td class="${s.ok ? "ok" : "bad"}">${s.ok ? "ok" : "error"}</td></tr>`).join("")}</table></div>
+  <div class="card"><h2>Platform log</h2><pre>${p.logs.map(l => `${new Date(l.at * 1000).toLocaleTimeString()} ${l.level} ${l.msg}`).map(esc).join("\n")}</pre></div>`;
+}
+
+async function renderLearn() {
+  const [cal, pir] = await Promise.all([api("/api/calibration"), api(`/api/advanced/incidents/${cur.id}/pir`)]);
+  $("#view").innerHTML = `<div class="card"><h2>Operator review of ${cur.id}</h2><div class="row"><button class="primary" onclick="review('confirm')">Confirm attribution</button><button onclick="review('correct')">Correct it</button><button onclick="review('abstain_ok')">Abstention was right</button><button onclick="review('abstain_wrong')">Should have named a cause</button></div>${cur.review ? `<p>reviewed: <b>${cur.review.verdict}</b> by ${esc(cur.review.by)}</p>` : ""}</div>
+  <div class="card"><h2>Calibration (R14)</h2><table>${["attribution_precision", "correct_abstention_rate", "evidence_path_validity"].map(k => `<tr><th>${k}</th><td><b>${cal[k].value ?? "n/a"}</b></td><td class="dim">${esc(cal[k].how)}</td></tr>`).join("")}</table><p class="dim">${esc(cal.note)}</p><pre>${esc(JSON.stringify(cal.corrections_in_use, null, 1))}</pre></div>
+  <div class="card"><h2>Post-incident review</h2><pre>${esc(pir.markdown)}</pre></div>`;
+}
+
+function renderQuery() {
+  $("#view").innerHTML = `<div class="card"><h2>Evidence query console (R9) · mini PromQL / LogQL / TraceQL</h2>
+    <div class="row"><label>scenario</label><input id="qs" value="${esc(cur && cur.scenario !== "R" ? cur.scenario : "I")}" size="10"><select id="ql"><option>promql</option><option>logql</option><option>traceql</option></select></div>
+    <textarea id="qq" rows="3" style="width:100%">sum(increase(istio_requests_total{reporter="source",response_flags="UO"}[5m]))</textarea>
+    <div class="row"><button class="primary" onclick="runQ()">Run</button><span class="dim">examples: {service="ledger-service"} |= "error" · { status = error }</span></div><pre id="qr"></pre></div>
+    <div class="card"><h2>SLO as code</h2><button onclick="api('/api/slo/export').then(r=>$('#qr2').textContent=Object.entries(r).map(([k,v])=>'# '+k+'\\n'+v.openslo+'\\n'+v.prometheus_rules).join('\\n'))">Export OpenSLO + Prometheus rules</button><pre id="qr2"></pre></div>`;
+}
+async function runQ() { const r = await api(`/api/query/${$("#ql").value}?scenario=${encodeURIComponent($("#qs").value)}&q=${encodeURIComponent($("#qq").value)}`); $("#qr").textContent = JSON.stringify(r, null, 1); }
+loadSide();
+setInterval(() => { if (tab === "platform") renderPlatform(); }, 5000);   // live dashboard (14B): polling is enough
+</script>
+</body>
+</html>
