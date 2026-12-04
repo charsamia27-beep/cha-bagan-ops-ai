@@ -276,12 +276,7 @@ class LiveTelemetry(MetricsQueryPort, LogQueryPort, TraceQueryPort, ChangeEventP
     def _fetch_traces(self, sid, raw, live):
         # tools/live_load.py shifts span times to "now" before sending (Tempo files blocks by ingestion time)
         # and records the shift in the resource attribute chabagan.time_shift_ns; it is undone here (ACL).
-        now = int(time.time())
-        q = f'{{ resource.chabagan.scenario = "{sid}" }}'
-        url = (f"{self.urls['traces']}/api/search?q={urllib.parse.quote(q)}&start={now - 7 * 86400}&end={now + 3600}"
-               f"&limit=1000&spss=1000")
-        d = http_get(url, self.timeout)
-        ids = [t.get("traceID") for t in d.get("traces", []) if t.get("traceID")]
+        ids = self._tempo_ids(f'{{ resource.chabagan.scenario = "{sid}" }}')
         resource_spans = []
         for tid in ids:
             t = http_get(f"{self.urls['traces']}/api/traces/{tid}", self.timeout)
@@ -308,6 +303,18 @@ class LiveTelemetry(MetricsQueryPort, LogQueryPort, TraceQueryPort, ChangeEventP
                 resource_spans.append(rs)
         # an empty result is a valid answer (traces sampled out) - not a failure
         live.setdefault("otlp", {})["traces"] = {"resourceSpans": resource_spans}
+
+    def _tempo_ids(self, q, limit=1000):
+        """Tempo answers recent data from the ingester and older data from blocks; a long range can miss traces
+        still in the ingester. Ask the short window first, then widen (max 6 days = under Tempo's 168 h cap)."""
+        now = int(time.time())
+        for back in (6 * 3600, 48 * 3600, 6 * 86400):
+            d = http_get(f"{self.urls['traces']}/api/search?q={urllib.parse.quote(q)}&start={now - back}&end={now + 600}"
+                         f"&limit={limit}&spss=1000", self.timeout)
+            ids = [t.get("traceID") for t in d.get("traces", []) if t.get("traceID")]
+            if ids:
+                return ids
+        return []
 
     # ------------------------------------------------------------ ad-hoc evidence queries (R9)
     def _route(self, sig, live_fn, fixture_fn):
@@ -359,10 +366,8 @@ class LiveTelemetry(MetricsQueryPort, LogQueryPort, TraceQueryPort, ChangeEventP
         def live():
             scn = self.fixture.load(sid)
             sq = scope_traceql(q, sid)
-            now = int(time.time())
-            lo, hi = now - 7 * 86400, now + 3600
-            d = http_get(f"{self.urls['traces']}/api/search?q={urllib.parse.quote(sq)}&start={lo}&end={hi}&limit=100",
-                         self.timeout)
+            ids = self._tempo_ids(sq, limit=100)
+            d = {"traces": [{"traceID": i} for i in ids]}
             return {"query": q, "sent_to_backend": sq, "language": "traceql", "spans": d.get("traces", []), "backend": "tempo"}
         return self._route("traces", live, lambda: self.fixture.query_traces(sid, q))
 

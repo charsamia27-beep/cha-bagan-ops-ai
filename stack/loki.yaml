@@ -30,3 +30,7 @@ limits_config:
   volume_enabled: true
 ruler:
   alertmanager_url: http://localhost:9093
+querier:
+  # the replayed logs carry timestamps from days ago but are still in the ingester's memory:
+  # always ask the ingester too (default 3h would skip it and return nothing)
+  query_ingesters_within: 0

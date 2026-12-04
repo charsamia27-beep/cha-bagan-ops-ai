@@ -8,6 +8,7 @@
     python tools/live_load.py I --split    # fault: alternate spans to a second Collector (split tail sampler)
     python tools/live_load.py I --broken-traceparent   # fault: the callee loses the trace context
     python tools/live_load.py status       # what the backends now hold, per scenario
+    python tools/live_load.py status:I,M   # only these
 
 Metrics: each 72 h counter becomes an OTLP cumulative Sum (gauges stay Gauges), with the original
 timestamps; the Collector remote-writes them to Prometheus (out-of-order window 30 d). Counter resets
@@ -167,9 +168,12 @@ def load_one(fx, sid, endpoint, endpoint_b=None, do_split=False, broken_tracepar
           f"logs {nlogs:3d}  {time.time() - t0:.1f}s")
 
 
-def status(fx, prom, loki, tempo):
+def status(fx, prom, loki, tempo, only=None):
+    # Tempo refuses a search range longer than its max (168 h by default): we ask for 6 days.
     for it in fx.list():
         sid = it["id"]
+        if only and sid not in only:
+            continue
         row = [sid]
         try:
             q = f'count({{chabagan_scenario="{sid}"}})'
@@ -178,20 +182,26 @@ def status(fx, prom, loki, tempo):
             row.append(f"prometheus series={d['data']['result'][0]['value'][1] if d['data']['result'] else 0}")
         except Exception as e:
             row.append(f"prometheus ERR {str(e)[:40]}")
+        w = fx.raw(sid)[1]["window"]
+        lo, hi = int((parse_iso(w["start"]) - 7200) * 1e9), int((parse_iso(w["end"]) + 7200) * 1e9)
         try:
-            now = time.time_ns()
             q = f'{{service_name=~".+"}} | chabagan_scenario="{sid}"'
             d = json.loads(urllib.request.urlopen(f"{loki}/loki/api/v1/query_range?query={urllib.parse.quote(q)}"
-                                                  f"&start={now - 30 * 86400 * 10**9}&end={now}&limit=1000", timeout=5).read())
+                                                  f"&start={hi - 4 * 3600 * 10**9}&end={hi}&limit=1000", timeout=10).read())
             row.append(f"loki lines={sum(len(s['values']) for s in d['data']['result'])}")
         except Exception as e:
             row.append(f"loki ERR {str(e)[:40]}")
         try:
             now = int(time.time())
             q = f'{{ resource.chabagan.scenario = "{sid}" }}'
-            d = json.loads(urllib.request.urlopen(f"{tempo}/api/search?q={urllib.parse.quote(q)}&start={now - 7 * 86400}"
-                                                  f"&end={now + 3600}&limit=1000", timeout=5).read())
-            row.append(f"tempo traces={len(d.get('traces', []))}")
+            n = 0
+            for back in (6 * 3600, 48 * 3600, 6 * 86400):
+                d = json.loads(urllib.request.urlopen(f"{tempo}/api/search?q={urllib.parse.quote(q)}&start={now - back}"
+                                                      f"&end={now + 600}&limit=1000", timeout=10).read())
+                n = len(d.get("traces", []))
+                if n:
+                    break
+            row.append(f"tempo traces={n}")
         except Exception as e:
             row.append(f"tempo ERR {str(e)[:40]}")
         print("  ".join(row))
@@ -209,8 +219,9 @@ def main():
     ap.add_argument("--tempo", default="http://localhost:3200")
     a = ap.parse_args()
     fx = AdvancedFixtureTelemetry(ROOT, DIRS)
-    if a.scenario == "status":
-        return status(fx, a.prometheus, a.loki, a.tempo)
+    if a.scenario == "status" or a.scenario.startswith("status:"):
+        only = a.scenario.split(":", 1)[1].split(",") if ":" in a.scenario else None
+        return status(fx, a.prometheus, a.loki, a.tempo, only)
     if a.scenario == "all":
         ids = [it["id"] for it in fx.list()]
     elif a.scenario == "core":             # I..Q only (lighter for an 8 GB laptop)
