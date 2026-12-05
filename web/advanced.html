@@ -121,7 +121,7 @@ async function loadSide() {
 }
 async function refreshIncs() {
   const l = await api("/api/advanced/incidents");
-  $("#incs").innerHTML = l.map(i => `<div class="inc" onclick="openInc('${i.id}')"><b>${i.id}</b> ${esc(i.scenario)} <span class="tag ${cls(i.status)}">${esc(i.status)}</span><br><small class="dim">${esc(i.title)}</small></div>`).join("") || '<span class="dim">none yet</span>';
+  $("#incs").innerHTML = l.map(i => `<div class="inc" onclick="openInc('${i.id}', true)"><b>${i.id}</b> ${esc(i.scenario)} <span class="tag ${cls(i.status)}">${esc(i.status)}</span><br><small class="dim">${esc(i.title)}</small></div>`).join("") || '<span class="dim">none yet</span>';
 }
 async function refreshCtl() {
   const c = await api("/api/agent/control");
@@ -129,9 +129,10 @@ async function refreshCtl() {
   $("#kill").textContent = c.kill_switch ? "Kill switch OFF" : "Kill switch ON"; $("#kill").dataset.on = c.kill_switch ? "1" : "";
 }
 function cls(s) { return /RESOLVED|CLOSED/.test(s) ? "ok" : /FAILED|ESCALATED|OBSERVE/.test(s) ? "bad" : /HOLD|AWAIT|QUEUED/.test(s) ? "amb" : "blu"; }
-async function runScn(id) { const d = await api(`/api/advanced/scenarios/${id}/run`, who()); cur = d; toast(`${d.id}: ${d.status}`); await refreshIncs(); render(); }
-async function openInc(id) { cur = await api(`/api/advanced/incidents/${id}`); render(); }
-async function faults() { const d = await api("/api/agent/fault-replay", who()); cur = d; await refreshIncs(); render(); }
+function showTab(t) { tab = t; document.querySelectorAll("nav.tabs button").forEach(x => x.classList.toggle("on", x.dataset.t === t)); }
+async function runScn(id) { toast(`running ${id}: the agent is reading telemetry...`); const d = await api(`/api/advanced/scenarios/${id}/run`, who()); cur = d; if (id !== "LIVE") showTab("incident"); toast(`${d.id}: ${d.status}`); await refreshIncs(); render(); }
+async function openInc(id, go) { cur = await api(`/api/advanced/incidents/${id}`); if (go) showTab("incident"); render(); }
+async function faults() { const d = await api("/api/agent/fault-replay", who()); cur = d; showTab("incident"); await refreshIncs(); render(); }
 async function setLevel() { const r = await api("/api/agent/autonomy", {...who(), level: $("#level").value}); toast(`autonomy ${r.autonomy}; released: ${r.released.join(", ") || "none"}`); await refreshCtl(); if (cur) openInc(cur.id); }
 async function kill() { await api("/api/agent/kill-switch", {...who(), on: !$("#kill").dataset.on}); await refreshCtl(); await refreshIncs(); if (cur) openInc(cur.id); }
 async function approve(step, edit) {
@@ -220,7 +221,7 @@ function renderIncident() {
         ${sg ? `<div class="dim">saga ${sg.status}: ${sg.steps.map(s => `${s.name}:${s.status}`).join(" → ")}</div>` : ""}</div>`; }).join("") + `</div>`;
   }
   if (d.verify) h += `<div class="card"><h2>Verify (R12)</h2><span class="tag ${d.verify.verdict === "resolved" ? "ok" : "amb"}">${esc(d.verify.verdict)}</span> cause removed: <b>${d.verify.cause_removed}</b> · symptom resolved: <b>${d.verify.symptom_resolved}</b><ul class="dim">${d.verify.detail.map(x => `<li>${esc(x)}</li>`).join("")}</ul><div class="dim">${esc(JSON.stringify(d.verify.labels || {}))}</div></div>`;
-  if (d.memory?.length) h += `<div class="card"><h2>Incident memory · we have seen this mechanism before</h2><table>${d.memory.map(m => `<tr><td><a href="#" onclick="openInc('${m.id}');return false">${m.id}</a></td><td>${esc(m.scenario)}</td><td><span class="tag ${cls(m.status)}">${m.status}</span>${m.same_object ? '<span class="tag blu">same object</span>' : ""}</td><td>${m.fix ? esc(m.fix.kind + " " + m.fix.target + " " + m.fix.fields.join(", ")) : '<span class="dim">no fix applied</span>'}</td><td>${m.minutes_to_resolve != null ? m.minutes_to_resolve + " min to resolve" : ""}</td></tr>`).join("")}</table></div>`;
+  if (d.memory?.length) h += `<div class="card"><h2>Incident memory · we have seen this mechanism before</h2><table>${d.memory.map(m => `<tr><td><a href="#" onclick="openInc('${m.id}', true);return false">${m.id}</a></td><td>${esc(m.scenario)}</td><td><span class="tag ${cls(m.status)}">${m.status}</span>${m.same_object ? '<span class="tag blu">same object</span>' : ""}</td><td>${m.fix ? esc(m.fix.kind + " " + m.fix.target + " " + m.fix.fields.join(", ")) : '<span class="dim">no fix applied</span>'}</td><td>${m.minutes_to_resolve != null ? m.minutes_to_resolve + " min to resolve" : ""}</td></tr>`).join("")}</table></div>`;
   if (d.attribute) h += `<div class="card"><h2>Ask the commander (answers only from this incident's evidence)</h2><div class="row"><input id="ask-q" style="flex:1" placeholder="e.g. why not the payments-api deploy? what happens if we approve?"><button class="primary" onclick="askCmd()">Ask</button></div><div id="ask-a"></div></div>`;
   if (d.self_heal_reverts?.length) h += `<div class="card"><h2 class="bad">Self-heal reverted a platform action (META-3)</h2>${d.self_heal_reverts.map(r => `<p>${esc(r.note)}</p>`).join("")}</div>`;
   $("#view").innerHTML = h;
