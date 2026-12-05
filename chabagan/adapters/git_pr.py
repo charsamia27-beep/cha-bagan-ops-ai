@@ -210,18 +210,21 @@ class GitPRRemediation:
 class SimulatedClusterState:
     """DB-backed live state, so any API instance or the worker sees the same cluster (R17)."""
 
-    def __init__(self, store):
-        self.store = store
+    def __init__(self, store, kind="cluster"):
+        self.store, self.kind = store, kind
+
+    def scoped(self, kind):
+        return SimulatedClusterState(self.store, kind)
 
     def get(self, obj, field):
-        doc = self.store.get_doc("cluster", obj) or {}
+        doc = self.store.get_doc(self.kind, obj) or {}
         return doc.get(field)
 
     def set(self, obj, field, value, by):
-        doc = self.store.get_doc("cluster", obj) or {}
+        doc = self.store.get_doc(self.kind, obj) or {}
         before = doc.get(field)
         doc[field] = value
-        self.store.put_doc("cluster", obj, doc)
+        self.store.put_doc(self.kind, obj, doc)
         return {"object": obj, "field": field, "before": before, "after": value, "by": by}
 
     def sync_from_git(self, git, obj, fields):

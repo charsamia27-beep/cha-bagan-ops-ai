@@ -245,6 +245,13 @@ class AdvancedService:
             return self.git.for_incident("LIVE-infra")
         return self.git.for_incident(incident_id)
 
+    def _cl(self, d):
+        """LIVE owns the real (shared) cluster state; replayed fixture scenarios get their own namespace,
+        so running scenario I during a live demo can never change what the live traffic sees."""
+        if d.get("scenario") == LIVE or not hasattr(self.cluster, "scoped"):
+            return self.cluster
+        return self.cluster.scoped("cluster_fixture")
+
     def _seed_world(self, scn, doc):
         """The Git repo and the simulated cluster start from the fixture's declared/live state."""
         if doc.get("scenario") == LIVE:      # live: the cluster and the infra repo ARE the state - never reseed
@@ -269,7 +276,7 @@ class AdvancedService:
             doc["git"] = self.git.for_incident(doc["id"]).seed(declared)
         for obj, fields in live.items():
             for f, v in fields.items():   # live state at incident start (the fixture's current values)
-                self.cluster.set(obj, f, v, by=f"fixture ({doc['id']})")
+                self._cl(doc).set(obj, f, v, by=f"fixture ({doc['id']})")
 
     # ================================================================== approvals (human in the loop)
     def approve(self, incident_id, body):
@@ -412,8 +419,8 @@ class AdvancedService:
                 if deny:
                     return {"deferred": True, "reason": "deny sync window active: Git is fixed now, the controller syncs "
                                                         "when the window ends (out-of-band step gives relief meanwhile)"}
-                res = self.cluster.sync_from_git(git, step["target"], [f["field"] for f in fields])
-                ok = all(str(self.cluster.get(step["target"], f["field"])) == str(f["to_value"]) for f in fields)
+                res = self._cl(d).sync_from_git(git, step["target"], [f["field"] for f in fields])
+                ok = all(str(self._cl(d).get(step["target"], f["field"])) == str(f["to_value"]) for f in fields)
                 return {"synced": res, "confirmed": ok}
 
             def verify(c):
@@ -424,14 +431,14 @@ class AdvancedService:
                      saga.Step("open_pr", open_pr, lambda c: git.close(c.get("pr") or self.store.get_doc("pr", key))),
                      saga.Step("ci", ci),
                      saga.Step("human_approval", lambda c: {"approved_by": actor, "role": role}),
-                     saga.Step("merge", merge, lambda c: self._undo_merge(git, step, key)),
+                     saga.Step("merge", merge, lambda c: self._undo_merge(git, step, key, self._cl(d))),
                      saga.Step("gitops_sync_confirmed", sync),
                      saga.Step("verify", verify)]
         elif step["kind"] in ("apply_out_of_band", "sync_gitops"):
             def apply(c):
                 fail_if("apply")
                 by = "cha-bagan-ops (out-of-band)" if step["kind"] == "apply_out_of_band" else "gitops-sync"
-                return {"applied": [self.cluster.set(step["target"], f["field"], f["to_value"], by=by) for f in fields]}
+                return {"applied": [self._cl(d).set(step["target"], f["field"], f["to_value"], by=by) for f in fields]}
 
             def predict(c):
                 ctl = [x for x in scn["context"]["controllers"] if x.get("self_heal") or x.get("interval_s")]
@@ -443,7 +450,7 @@ class AdvancedService:
                 return {"prediction": "no self-heal conflict"}
 
             steps = [saga.Step("safety_chain", safety),
-                     saga.Step("apply", apply, lambda c: {"restored": [self.cluster.set(step["target"], f["field"],
+                     saga.Step("apply", apply, lambda c: {"restored": [self._cl(d).set(step["target"], f["field"],
                                                                                          f["from_value"], by="compensation")
                                                                         for f in fields]}),
                      saga.Step("self_heal_prediction", predict),
@@ -451,7 +458,7 @@ class AdvancedService:
         elif step["kind"] == "shed_load":
             steps = [saga.Step("safety_chain", safety),
                      saga.Step("shed_load", lambda c: self._shed(d, step, actor),
-                               lambda c: {"restored": self.cluster.set(step["target"], "retries.attempts", "3", by="compensation")}),
+                               lambda c: {"restored": self._cl(d).set(step["target"], "retries.attempts", "3", by="compensation")}),
                      saga.Step("hold", lambda c: self._hold(d, step))]
         else:   # escalate / ask_operator / escalate_to_owner / propose_change_outside_git
             steps = [saga.Step("notify", lambda c: self._notify(d, step, actor))]
@@ -586,9 +593,9 @@ class AdvancedService:
                 continue
             for f in step.get("fields") or []:
                 git_val = self._git(incident_id, d["scenario"]).declared(step["target"], f["field"])
-                live = self.cluster.get(step["target"], f["field"])
+                live = self._cl(d).get(step["target"], f["field"])
                 if git_val is not None and str(live) != str(git_val):
-                    self.cluster.set(step["target"], f["field"], git_val, by=f"{ctl} (self-heal)")
+                    self._cl(d).set(step["target"], f["field"], git_val, by=f"{ctl} (self-heal)")
                     reverted.append({"controller": ctl, "step": k, "object": step["target"], "field": f["field"],
                                      "from": live, "to": git_val, "at": time.time(),
                                      "note": f"{ctl} reconciled {step['target']} {f['field']} {live} -> {git_val}: our "
@@ -614,15 +621,15 @@ class AdvancedService:
             return "HOLDING"
         return "VERIFYING"
 
-    def _undo_merge(self, git, step, key):
+    def _undo_merge(self, git, step, key, cl):
         pr = self.store.get_doc("pr", key)
         res = git.revert_merge(pr)
-        res["resynced"] = self.cluster.sync_from_git(git, step["target"], [d["field"] for d in pr["diff"]])
+        res["resynced"] = cl.sync_from_git(git, step["target"], [d["field"] for d in pr["diff"]])
         return res
 
     def _verify(self, d, scn, step):
         fields = step.get("fields") or []
-        removed = bool(fields) and all(str(self.cluster.get(step["target"], f["field"])) == str(f["to_value"]) for f in fields)
+        removed = bool(fields) and all(str(self._cl(d).get(step["target"], f["field"])) == str(f["to_value"]) for f in fields)
         if d["scenario"] == LIVE:
             # real time: nothing is simulated - the live watcher measures the error rate from Prometheus
             # minute by minute and resolves the incident only when the symptom is gone in real telemetry
@@ -648,7 +655,7 @@ class AdvancedService:
         return res
 
     def _shed(self, d, step, actor):
-        return {"applied": self.cluster.set(step["target"], "retries.attempts", "0", by=f"cha-bagan-ops ({actor})"),
+        return {"applied": self._cl(d).set(step["target"], "retries.attempts", "0", by=f"cha-bagan-ops ({actor})"),
                 "idempotency_key": f"{d['id']}:{step['id']}"}
 
     def _hold(self, d, step):

@@ -112,6 +112,14 @@ class AgenticChecks(unittest.TestCase):
     def setUp(self):
         self.adv, self.store, self.db, _ = fresh()
 
+    def test_fixture_run_never_touches_the_live_cluster(self):
+        # found live: running scenario I during the real-time demo set the live pending limit to 10
+        obj, field = "DestinationRule/ledger-service", "trafficPolicy.connectionPool.http.http1MaxPendingRequests"
+        self.store.put_doc("cluster", obj, {field: "1024"})
+        d = self.adv.run("I")
+        self.adv.approve(d["id"], dict(OP, step="STEP-01"))
+        self.assertEqual(self.store.get_doc("cluster", obj)[field], "1024")
+
     def test_saga_resolves_and_replays_idempotently(self):
         d = self.adv.run("I")
         d = self.adv.approve(d["id"], dict(OP, step="STEP-01"))["incident"]
