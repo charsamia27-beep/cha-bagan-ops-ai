@@ -232,8 +232,8 @@ class Handler(BaseHTTPRequestHandler):
             page = "advanced.html" if path.startswith("/advanced") else "index.html"
             with open(os.path.join(ROOT, "web", page), "rb") as fh:
                 return self._send(200, fh.read(), "text/html; charset=utf-8")
-        if method == "GET" and path == "/auth.js":
-            with open(os.path.join(ROOT, "web", "auth.js"), "rb") as fh:
+        if method == "GET" and path in ("/auth.js", "/motion.js"):
+            with open(os.path.join(ROOT, "web", path[1:]), "rb") as fh:
                 return self._send(200, fh.read(), "text/javascript; charset=utf-8")
         if method == "GET" and path == "/metrics":
             if "openmetrics" in (self.headers.get("Accept") or ""):
