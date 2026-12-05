@@ -159,6 +159,12 @@ def rank(mech, changes, upstream, onset_epoch, settings_window_h=72):
         if c["is_mutation"] and c.get("field") and c.get("previous") is not None and \
                 str(c.get("previous")) == str(c.get("current")):
             reasons.append(f"no-op: {c['field']} was already {c['current']} - this change set it to the same value")
+        if c["is_mutation"] and c.get("field") and c["at"] and any(
+                d is not c and d.get("is_mutation") and d["at"] and d["at"] > c["at"]
+                and (not onset_epoch or d["at"] <= onset_epoch + ONSET_BUCKET_S)
+                and d.get("object") == c.get("object") and d.get("field") == c.get("field")
+                and d.get("previous") is not None for d in changes):
+            reasons.append("superseded: a later change set the same field again before the onset")
         if c.get("history_rewritten"):
             reasons.append("history rewritten (force-push): object, field and values unknown")
         # onset is the START of a 1-minute bucket: a change inside that same minute cannot be called "after"
