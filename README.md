@@ -7,8 +7,7 @@ AI Builders Hackathon 2026 · Kolapata Pay is fictional. Python 3.10+ **standard
 ```bash
 python tools/make_demo_fixtures.py        # demo fixtures (only needed until the official fixtures/ are copied in)
 python -m chabagan.app.server             # open http://127.0.0.1:8080
-python -m unittest discover -s tests -v   # 14 tests: architecture, scenarios A-H, workflow, seed change
-```
+python -m unittest discover -s tests -v   # 60 tests, all passing: architecture, scenarios A-H, Part II scenarios I-R, workflow, auth, live, real-time```
 
 Official fixtures: copy the organisers' `fixtures/` folder into this repo root. `config/settings.json → fixture_dirs`
 reads `fixtures/corrected` first, then `fixtures`, then `demo_fixtures`.
@@ -155,7 +154,6 @@ Design records: `docs/adr/` (5 ADRs) · architecture: `docs/C4.md` · what is re
 - **Simulated**: remediation writes to an in-memory simulated cluster; post-remediation indicator is simulated
   (`remediation.simulated_recovered_error_rate`). Nothing touches a real cluster.
 - Without `request_id`, a user request = the `attempt_number == 1` row; with `request_id` attempts are grouped.
-- Part II (R7–R17) is not implemented in this commit.
 - Demo fixtures are generated to the documented format; field mappings live in `adapters/fixture_telemetry.py`.
 
 ## Attribution
